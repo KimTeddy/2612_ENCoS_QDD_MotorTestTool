@@ -101,6 +101,7 @@ EN: dict[str, str] = {
     "샘플링 / 저장 위치": "Sampling / Save location",
     "이 주기마다 그 순간의 최신값을 한 행으로 저장합니다.": "At this rate, the latest values at that moment are saved as one row.",
     "샘플링 주파수": "Sampling rate",
+    "최대 {hi} Hz  (설정 범위 {lo} ~ {hi} Hz)": "max {hi} Hz  (range {lo} – {hi} Hz)",
     "변경…": "Change…",
     "기본 폴더": "Default folder",
     "실행 폴더 안의 {name}\\ 폴더": "The {name}\\ folder inside the program folder",

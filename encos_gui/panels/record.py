@@ -119,6 +119,11 @@ class RecordPanel(QScrollArea):
         self.rate.setToolTip(tr("이 주기마다 그 순간의 최신값을 한 행으로 저장합니다."))
         rrow = QHBoxLayout()
         rrow.addWidget(self.rate)
+        rate_range = QLabel(
+            tr("최대 {hi} Hz  (설정 범위 {lo} ~ {hi} Hz)", lo=self.rate.minimum(), hi=self.rate.maximum())
+        )
+        rate_range.setStyleSheet(f"color:{MUTED}")
+        rrow.addWidget(rate_range)
         rrow.addStretch(1)
         fl.addRow(tr("샘플링 주파수"), rrow)
         self.rate_note = QLabel("")
