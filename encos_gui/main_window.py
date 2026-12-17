@@ -46,7 +46,7 @@ class MainWindow(QMainWindow):
         self.settings = QSettings("ENCoS_motor_py", "MotorGUI")
         self.persist_settings = True  # 동작 확인용 실행(--quit-after)에서는 False
         self._replaced = False  # 언어 변경으로 새 창에 자리를 넘겼음
-        self.setWindowTitle("ENCoS Motor (Python) — EC-A13715-P1-12.67")
+        self.setWindowTitle("ENCoS QDD Motor Test Tool — EC-A13715-P1-12.67")
 
         # 상단 바: 연결 | (빈칸) | 언어 | 비상정지
         # QToolBar 는 폭이 모자라면 뒤쪽 항목을 » 메뉴로 숨기므로 쓰지 않는다 (비상정지는 항상 보여야 함)
