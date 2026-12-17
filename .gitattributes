@@ -1,0 +1,4 @@
+# Windows 배치 파일은 CRLF 유지 (LF 만 있으면 cmd 의 goto/라벨이 오동작할 수 있음)
+*.bat text eol=crlf
+*.py  text eol=lf
+*.md  text eol=lf

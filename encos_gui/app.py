@@ -1,0 +1,107 @@
+"""GUI 진입점.
+
+    python -m encos_gui            # 일반 실행
+    python -m encos_gui --sim      # 가상 모터로 바로 연결 (하드웨어 없이)
+    python -m encos_gui --port COM5 --id 1 --connect
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import logging.handlers
+import os
+import sys
+import threading
+import traceback
+
+
+def _base_dir() -> str:
+    if getattr(sys, "frozen", False):  # PyInstaller
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _setup_logging() -> str:
+    os.makedirs("logs", exist_ok=True)
+    path = os.path.join("logs", "encos_gui.log")
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    fh = logging.handlers.RotatingFileHandler(path, maxBytes=2_000_000, backupCount=5, encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(threadName)s] %(message)s"))
+    root.addHandler(fh)
+    if sys.stderr is not None:
+        ch = logging.StreamHandler()
+        ch.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+        root.addHandler(ch)
+    return path
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="ENCoS 모터 GUI")
+    ap.add_argument("--sim", action="store_true", help="가상 모터로 바로 연결")
+    ap.add_argument("--port", help="시작 시 선택할 포트 (예: COM5)")
+    ap.add_argument("--id", type=int, help="모터 ID")
+    ap.add_argument("--connect", action="store_true", help="시작 시 자동 연결")
+    ap.add_argument("--quit-after", type=float, default=0.0, help="N 초 후 자동 종료 (동작 확인용)")
+    args = ap.parse_args(argv)
+
+    os.chdir(_base_dir())
+    log_path = _setup_logging()
+    log = logging.getLogger("encos.gui")
+
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from .controller import SIM_PORT, MotorController
+    from .main_window import MainWindow
+
+    app = QApplication(sys.argv[:1])
+    app.setStyle("Fusion")
+    if sys.platform == "win32":
+        app.setFont(QFont("Malgun Gothic", 9))
+
+    ctl = MotorController()
+
+    # 처리되지 않은 예외는 로그로 남기고 프로그램은 계속 실행 (통신 스레드는 영향 없음)
+    def excepthook(exc_type, exc, tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        log.error("처리되지 않은 예외:\n%s", text)
+        try:
+            ctl.events.error(f"GUI 예외 (프로그램은 계속 동작): {exc!r} — 자세한 내용 {log_path}")
+        except Exception:
+            pass
+
+    def thread_excepthook(a):
+        excepthook(a.exc_type, a.exc_value, a.exc_traceback)
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
+
+    win = MainWindow(ctl)
+    if args.id:
+        win.conn.set_motor_id(args.id)
+    if args.sim:
+        win.conn.select_port(SIM_PORT)
+        win.conn._toggle()
+    elif args.port:
+        win.conn.select_port(args.port)
+        if args.connect:
+            win.conn._toggle()
+    win.show()
+    if args.quit_after > 0:
+        from PySide6.QtCore import QTimer
+
+        win.persist_settings = False  # 시험 실행이 사용자 창 크기 설정을 덮어쓰지 않도록
+        QTimer.singleShot(int(args.quit_after * 1000), win.close)
+    rc = app.exec()
+    log.info("프로그램 종료 (rc=%s)", rc)
+    ctl.shutdown()
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

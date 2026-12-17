@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+logs/
+
+# 제조사 배포 자료 (용량/재배포 문제로 저장소에서 제외)
+자료/

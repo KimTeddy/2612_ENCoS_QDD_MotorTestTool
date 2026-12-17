@@ -1,0 +1,225 @@
+"""GUI ↔ encos 라이브러리 연결 계층.
+
+- 통신과 제어는 전부 encos 의 백그라운드 스레드에서 돈다. 이 클래스는 30 Hz 타이머로 스냅샷만 읽어 시그널로 뿌린다.
+- 영점이나 설정처럼 수백 ms 걸릴 수 있는 작업은 워커 스레드에서 실행하고, 결과는 시그널로 돌려준다.
+  GUI 스레드가 블로킹되는 일이 없다.
+"""
+
+from __future__ import annotations
+
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from encos.bus import Bus, EventLog
+from encos.models import MODELS
+from encos.motor import Link, Motor, MotorSnapshot, SafetyLimits
+from encos.recorder import CsvRecorder, RawFrameLogger
+from encos.transport import TransportError
+
+SIM_PORT = "SIM"
+
+
+class MotorController(QObject):
+    snapshot = Signal(object)  # MotorSnapshot
+    connectedChanged = Signal(bool)
+    jobDone = Signal(str, object, object)  # tag, result, error(str|None)
+    eventsArrived = Signal(list)  # list[Event]
+    recordingChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.events = EventLog()
+        self.bus: Bus | None = None
+        self.motor: Motor | None = None
+        self.sim_transport = None
+        self._event_seq = 0
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gui-job")
+        self._busy_tags: set[str] = set()
+        self._prev_link: Link | None = None
+        self._synced_once = False
+        self.csv: CsvRecorder | None = None
+        self.raw: RawFrameLogger | None = None
+        # 연결 전에 설정해 둘 수 있는 값
+        self.safety = SafetyLimits()
+        self.rate_hz = 200.0
+        self.response_timeout = 0.02
+        self.lost_timeout = 0.3
+        self.fault_action = "hold"
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    # ------------------------------------------------------------ 연결
+    @property
+    def connected(self) -> bool:
+        return self.bus is not None and self.bus.running
+
+    def connect_motor(self, port: str, baud: int, motor_id: int, model_name: str) -> bool:
+        self.disconnect_motor()
+        model = MODELS[model_name]
+        try:
+            if port == SIM_PORT:
+                from encos.simulator import SimMotor, SimTransport
+
+                self.sim_transport = SimTransport(SimMotor(motor_id=motor_id, model=model))
+                bus = Bus(transport=self.sim_transport, events=self.events)
+            else:
+                self.sim_transport = None
+                bus = Bus(port=port, baudrate=baud, events=self.events)
+            bus.open()
+        except TransportError as e:
+            self.events.error(f"포트 열기 실패 ({port}): {e}")
+            return False
+        except Exception as e:
+            self.events.error(f"연결 실패: {e!r}")
+            return False
+        self.bus = bus
+        self.motor = Motor(
+            bus,
+            motor_id=motor_id,
+            model=model,
+            rate_hz=self.rate_hz,
+            response_timeout=self.response_timeout,
+            lost_timeout=self.lost_timeout,
+            safety=self.safety,
+            fault_action=self.fault_action,
+        )
+        self.safety = self.motor.safety
+        self.motor.start()
+        self._prev_link = None
+        self._synced_once = False
+        self.connectedChanged.emit(True)
+        return True
+
+    def disconnect_motor(self) -> None:
+        self.stop_csv()
+        self.stop_raw()
+        m, b = self.motor, self.bus
+        self.motor = None
+        self.bus = None
+        if m is not None:
+            try:
+                m.close(release=True)
+            except Exception as e:
+                self.events.error(f"모터 종료 중 예외: {e!r}")
+        if b is not None:
+            try:
+                b.close()
+            except Exception as e:
+                self.events.error(f"포트 닫기 중 예외: {e!r}")
+            self.connectedChanged.emit(False)
+        self.sim_transport = None
+
+    def shutdown(self) -> None:
+        self._timer.stop()
+        self.disconnect_motor()
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    # ------------------------------------------------------------ 작업
+    def run_async(self, tag: str, fn: Callable[[], object]) -> bool:
+        """fn 을 워커 스레드에서 실행하고 jobDone(tag, result, error) 시그널로 결과를 전달."""
+        if tag in self._busy_tags:
+            return False
+        self._busy_tags.add(tag)
+
+        def wrapper():
+            try:
+                return fn(), None
+            except Exception as e:  # MotorNotReady 등
+                msg = str(e) or repr(e)
+                if not isinstance(e, (RuntimeError, ValueError, TimeoutError)):
+                    msg = f"{e!r}\n{traceback.format_exc()}"
+                return None, msg
+
+        fut = self._executor.submit(wrapper)
+
+        def done(f):
+            try:
+                res, err = f.result()
+            except Exception as e:
+                res, err = None, repr(e)
+            self._busy_tags.discard(tag)
+            self.jobDone.emit(tag, res, err)
+
+        fut.add_done_callback(done)
+        return True
+
+    def is_busy(self, tag: str) -> bool:
+        return tag in self._busy_tags
+
+    # ------------------------------------------------------------ 설정
+    def apply_safety(self, s: SafetyLimits) -> SafetyLimits:
+        if self.motor is not None:
+            self.safety = self.motor.set_safety(s)
+        else:
+            self.safety = s
+        return self.safety
+
+    def apply_loop_settings(self, rate_hz: float, response_timeout: float, lost_timeout: float, fault_action: str):
+        self.rate_hz = rate_hz
+        self.response_timeout = response_timeout
+        self.lost_timeout = lost_timeout
+        self.fault_action = fault_action
+        m = self.motor
+        if m is not None:
+            m.rate_hz = rate_hz
+            m.response_timeout = response_timeout
+            m.lost_timeout = lost_timeout
+            m.fault_action = fault_action
+
+    # ------------------------------------------------------------ 기록
+    def start_csv(self) -> str | None:
+        if self.motor is None or self.csv is not None:
+            return None
+        self.csv = CsvRecorder(self.motor)
+        self.csv.start()
+        self.events.info(f"CSV 기록 시작: {self.csv.path}")
+        self.recordingChanged.emit()
+        return self.csv.path
+
+    def stop_csv(self) -> None:
+        if self.csv is not None:
+            rec, self.csv = self.csv, None
+            rec.stop()
+            self.events.info(f"CSV 기록 종료: {rec.path} ({rec.written} 행)")
+            self.recordingChanged.emit()
+
+    def start_raw(self) -> str | None:
+        if self.bus is None or self.raw is not None:
+            return None
+        self.raw = RawFrameLogger(self.bus)
+        self.raw.start()
+        self.events.info(f"raw CAN 로그 시작: {self.raw.path}")
+        self.recordingChanged.emit()
+        return self.raw.path
+
+    def stop_raw(self) -> None:
+        if self.raw is not None:
+            r, self.raw = self.raw, None
+            r.stop()
+            self.events.info(f"raw CAN 로그 종료: {r.path} ({r.written} 프레임)")
+            self.recordingChanged.emit()
+
+    # ------------------------------------------------------------ 주기 갱신
+    def _tick(self) -> None:
+        evs = self.events.since(self._event_seq)
+        if evs:
+            self._event_seq = evs[-1].seq
+            self.eventsArrived.emit(evs)
+        m = self.motor
+        if m is None:
+            return
+        snap: MotorSnapshot = m.snapshot()
+        # 처음 ONLINE 이 되면 PVT 범위 자동 동기화 (스케일 불일치 방지)
+        if snap.link == Link.ONLINE and not self._synced_once and not self.is_busy("sync"):
+            self._synced_once = True
+            self.run_async("sync", m.sync_limits)
+        if snap.link != Link.ONLINE and snap.link != self._prev_link and snap.link == Link.CONNECTING:
+            self._synced_once = False
+        self._prev_link = snap.link
+        self.snapshot.emit(snap)

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "encos-motor"
+version = "0.1.0"
+description = "ENCoS QDD (EC-A13715-P1-12.67) motor driver library + GUI over the ENCoS USB-CAN module"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pyserial>=3.5",
+    "numpy>=1.24",
+    "PySide6>=6.5",
+    "pyqtgraph>=0.13.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+build = ["pyinstaller>=6"]
+
+[project.scripts]
+encos-cli = "tools.cli:main"
+
+[project.gui-scripts]
+encos-gui = "encos_gui.app:main"
+
+[tool.setuptools]
+packages = ["encos", "encos_gui", "encos_gui.panels", "tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
