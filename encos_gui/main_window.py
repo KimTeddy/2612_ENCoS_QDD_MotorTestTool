@@ -42,6 +42,7 @@ class MainWindow(QMainWindow):
         """restore=False: 설정을 읽지 않음 (언어 변경 시 이전 창에서 상태를 넘겨받음)."""
         super().__init__()
         self.ctl = ctl
+        # 설정 저장 위치(레지스트리 HKCU\Software\ENCoS_motor_py). 폴더 이름이 바뀌어도 기존 설정을 쓰도록 그대로 둔다.
         self.settings = QSettings("ENCoS_motor_py", "MotorGUI")
         self.persist_settings = True  # 동작 확인용 실행(--quit-after)에서는 False
         self._replaced = False  # 언어 변경으로 새 창에 자리를 넘겼음
