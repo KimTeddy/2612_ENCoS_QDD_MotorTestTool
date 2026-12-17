@@ -58,10 +58,22 @@ def main(argv=None) -> int:
     from encos.i18n import set_language, tr
 
     from .controller import SIM_PORT, MotorController
+    from .icon import app_icon
     from .main_window import MainWindow
+
+    if sys.platform == "win32":
+        # run_gui.bat(python.exe)로 실행해도 작업 표시줄에 파이썬 대신 이 프로그램 아이콘이 나오도록
+        # 별도 앱 ID 지정 (창을 만들기 전에 호출해야 함)
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ENCoS.MotorGUI")
+        except Exception:
+            pass
 
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    app.setWindowIcon(app_icon())
     if sys.platform == "win32":
         app.setFont(QFont("Malgun Gothic", 9))
 

@@ -232,6 +232,7 @@ encos/            Qt 비의존 코어 라이브러리
 encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = 화면 영어 번역)
 tools/cli.py      명령줄 도구
 tools/i18n_check.py   번역 누락 검사
+assets/encos.ico  앱 아이콘 (그림: encos_gui/icon.py, 다시 만들기: python -m tools.make_icon)
 tools/build_exe.bat, tools/encos.spec   exe 빌드
 tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 통합 테스트 + 영어 화면 검사)
 ```

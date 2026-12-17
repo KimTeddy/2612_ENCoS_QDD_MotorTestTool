@@ -4,6 +4,7 @@
 import os
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+ICON = os.path.join(ROOT, "assets", "encos.ico")  # tools/make_icon.py 로 생성
 
 EXCLUDES = [
     "tkinter", "matplotlib", "scipy", "pandas", "PyQt5", "PyQt6", "IPython",
@@ -33,10 +34,10 @@ cli_a = Analysis(
 
 gui_pyz = PYZ(gui_a.pure)
 gui_exe = EXE(gui_pyz, gui_a.scripts, [], exclude_binaries=True, name="ENCoSMotor",
-              console=False, upx=False)
+              console=False, upx=False, icon=ICON)
 cli_pyz = PYZ(cli_a.pure)
 cli_exe = EXE(cli_pyz, cli_a.scripts, [], exclude_binaries=True, name="encos-cli",
-              console=True, upx=False)
+              console=True, upx=False, icon=ICON)
 
 coll = COLLECT(
     gui_exe, gui_a.binaries, gui_a.datas,
