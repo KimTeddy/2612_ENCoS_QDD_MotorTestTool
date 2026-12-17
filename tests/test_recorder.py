@@ -1,0 +1,122 @@
+"""CSV 데이터 기록: 파일명 규칙, 열 선택/순서, 고정 샘플링 주파수."""
+
+import csv
+import os
+import re
+import time
+from datetime import datetime
+
+import pytest
+
+from encos.bus import Bus
+from encos.motor import Link, Motor, SafetyLimits, ServoSpeed
+from encos.recorder import (
+    MAX_PATH_LEN,
+    RECORD_FIELDS,
+    CsvRecorder,
+    make_record_path,
+    record_filename,
+)
+from encos.simulator import SimMotor, SimTransport
+
+WHEN = datetime(2026, 12, 17, 15, 30, 45)
+
+
+def test_filename_format():
+    assert record_filename(100, ["t", "pos_deg", "cur_A"], WHEN) == "261217_1530_100Hz_t+pos_deg+cur_A.csv"
+    assert record_filename(12.5, ["spd_rpm"], WHEN) == "261217_1530_12.5Hz_spd_rpm.csv"
+    assert record_filename(1000.0, ["t"], WHEN) == "261217_1530_1000Hz_t.csv"
+
+
+def test_path_does_not_overwrite(tmp_path):
+    p1 = make_record_path(str(tmp_path), 100, ["t", "pos_deg"], WHEN)
+    assert os.path.basename(p1) == "261217_1530_100Hz_t+pos_deg.csv"
+    open(p1, "w").close()
+    p2 = make_record_path(str(tmp_path), 100, ["t", "pos_deg"], WHEN)
+    assert os.path.basename(p2) == "261217_1530_100Hz_t+pos_deg_2.csv"
+    open(p2, "w").close()
+    p3 = make_record_path(str(tmp_path), 100, ["t", "pos_deg"], WHEN)
+    assert os.path.basename(p3) == "261217_1530_100Hz_t+pos_deg_3.csv"
+
+
+def test_long_path_is_shortened(tmp_path):
+    deep = tmp_path / ("d" * 40)
+    names = [f.name for f in RECORD_FIELDS]
+    p = make_record_path(str(deep), 100, names, WHEN)
+    assert len(p) <= MAX_PATH_LEN
+    base = os.path.basename(p)
+    assert base.startswith("261217_1530_100Hz_t+pos_deg+")
+    assert re.search(r"\+외\d+\.csv$", base), base
+
+
+@pytest.fixture
+def rig():
+    sim = SimTransport(SimMotor(motor_id=1))
+    bus = Bus(transport=sim, reconnect_interval=0.2)
+    bus.open()
+    m = Motor(bus, motor_id=1, safety=SafetyLimits(max_current_a=30, max_torque_nm=60, max_speed_rpm=60))
+    m.start()
+    end = time.perf_counter() + 2.0
+    while m.link != Link.ONLINE and time.perf_counter() < end:
+        time.sleep(0.01)
+    assert m.link == Link.ONLINE
+    yield m
+    m.close()
+    bus.close()
+
+
+def read_csv(path):
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    return rows[0], rows[1:]
+
+
+def test_record_selected_columns_in_order(rig, tmp_path):
+    m = rig
+    fields = ["spd_rpm", "t", "mode", "sp_pos_deg", "sp_spd_rpm", "fb_age_ms"]
+    m.enable(ServoSpeed(speed_rpm=20.0, current_limit_a=10.0))
+    time.sleep(0.3)
+    rec = CsvRecorder(m, fields, rate_hz=100, folder=str(tmp_path))
+    assert re.fullmatch(r"\d{6}_\d{4}_100Hz_spd_rpm\+t\+mode\+sp_pos_deg\+sp_spd_rpm\+fb_age_ms\.csv",
+                        os.path.basename(rec.path))
+    rec.start()
+    time.sleep(1.0)
+    rec.stop()
+    m.disable()
+
+    header, rows = read_csv(rec.path)
+    assert header == fields
+    assert 85 <= len(rows) <= 105, len(rows)
+    assert rec.written == len(rows) == rec.samples
+    col = {n: i for i, n in enumerate(header)}
+    ts = [float(r[col["t"]]) for r in rows]
+    dts = sorted(b - a for a, b in zip(ts, ts[1:]))
+    assert dts[len(dts) // 2] == pytest.approx(0.01, abs=0.002)  # 중앙값 = 1/100 s
+    assert all(r[col["mode"]] == "3" for r in rows)  # 서보 속도
+    assert all(r[col["sp_pos_deg"]] == "" for r in rows)  # 해당 없는 목표값은 빈 칸
+    assert all(float(r[col["sp_spd_rpm"]]) == pytest.approx(20.0) for r in rows)
+    assert float(rows[-1][col["spd_rpm"]]) == pytest.approx(20.0, abs=2.0)
+    assert max(float(r[col["fb_age_ms"]]) for r in rows) < 100
+
+
+def test_rate_sets_row_count(rig, tmp_path):
+    rec = CsvRecorder(rig, ["t", "pos_deg"], rate_hz=20, folder=str(tmp_path))
+    assert "_20Hz_t+pos_deg" in rec.path
+    rec.start()
+    time.sleep(1.0)
+    rec.stop()
+    _, rows = read_csv(rec.path)
+    assert 18 <= len(rows) <= 22, len(rows)
+
+
+def test_invalid_settings(rig, tmp_path):
+    with pytest.raises(ValueError):
+        CsvRecorder(rig, [], folder=str(tmp_path))
+    with pytest.raises(ValueError):
+        CsvRecorder(rig, ["t", "nope"], folder=str(tmp_path))
+    with pytest.raises(ValueError):
+        CsvRecorder(rig, ["t", "t"], folder=str(tmp_path))
+    with pytest.raises(ValueError):
+        CsvRecorder(rig, ["t"], rate_hz=0, folder=str(tmp_path))
+    with pytest.raises(ValueError):
+        CsvRecorder(rig, ["t"], rate_hz=5000, folder=str(tmp_path))

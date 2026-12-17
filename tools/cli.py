@@ -36,7 +36,7 @@ from encos.motor import (
     Torque,
     Waveform,
 )
-from encos.recorder import CsvRecorder, RawFrameLogger
+from encos.recorder import DEFAULT_RECORD_FIELDS, RECORD_FIELDS, CsvRecorder, RawFrameLogger
 from encos.transport import list_ports
 
 
@@ -196,7 +196,7 @@ def cmd_run(args) -> int:
     with make_bus(args) as bus:
         m = make_motor(args, bus)
         raw = RawFrameLogger(bus) if args.raw_log else None
-        rec = CsvRecorder(m) if args.csv else None
+        rec = CsvRecorder(m, args.csv_fields.split(","), args.csv_rate, args.csv_dir) if args.csv else None
         if raw:
             raw.start()
             print(f"raw 로그: {raw.path}")
@@ -240,9 +240,10 @@ def cmd_run(args) -> int:
             m.disable("CLI 종료")
             time.sleep(0.1)
             print(status_line(m))
-            m.close()
             if rec:
                 rec.stop()
+                print(f"CSV 저장: {rec.path} ({rec.written} 행)")
+            m.close()
             if raw:
                 raw.stop()
         return 0
@@ -284,7 +285,14 @@ def main(argv=None) -> int:
     p.add_argument("--wave-freq", type=float, default=0.5)
     p.add_argument("--duration", type=float, default=5.0)
     p.add_argument("--report", type=float, default=0.5, help="상태 출력 간격 s")
-    p.add_argument("--csv", action="store_true", help="logs/ 에 CSV 기록")
+    p.add_argument("--csv", action="store_true", help="CSV 데이터 기록 (고정 샘플링 주파수)")
+    p.add_argument("--csv-rate", type=float, default=100.0, help="CSV 샘플링 주파수 Hz (기본 100)")
+    p.add_argument(
+        "--csv-fields",
+        default=",".join(DEFAULT_RECORD_FIELDS),
+        help="저장할 열과 순서, 쉼표로 구분. 가능: " + ",".join(f.name for f in RECORD_FIELDS),
+    )
+    p.add_argument("--csv-dir", default="data", help="CSV 저장 폴더 (기본 data)")
     p.add_argument("--raw-log", action="store_true", help="logs/ 에 raw CAN 프레임 기록")
     p.add_argument("--yes", action="store_true")
 

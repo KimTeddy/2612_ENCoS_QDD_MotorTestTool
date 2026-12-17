@@ -11,7 +11,7 @@ from typing import Callable
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -28,6 +28,7 @@ from encos.protocol import RPM_PER_RAD_S
 
 from ..controller import MotorController
 from ..widgets import MUTED
+from .record import fmt_elapsed, rec_button_style
 
 pg.setConfigOptions(antialias=False, background="w", foreground="k")
 
@@ -154,6 +155,8 @@ class _PlotSlot(QWidget):
 
 
 class PlotPanel(QWidget):
+    recordToggleRequested = Signal()  # '데이터 기록' 탭의 설정으로 CSV 기록 시작/정지
+
     def __init__(self, ctl: MotorController, parent=None):
         super().__init__(parent)
         self.ctl = ctl
@@ -182,6 +185,10 @@ class PlotPanel(QWidget):
         self.info = QLabel("")
         self.info.setStyleSheet(f"color:{MUTED}")
         bar.addWidget(self.info)
+        self.btn_rec = QPushButton("● CSV 기록")
+        self.btn_rec.setToolTip("'데이터 기록' 탭에서 고른 데이터·순서·샘플링 주파수로 CSV 기록 시작/정지")
+        self.btn_rec.clicked.connect(self.recordToggleRequested)
+        bar.addWidget(self.btn_rec)
         lay.addLayout(bar)
 
         self._data: np.ndarray | None = None  # 마지막으로 그린 데이터 (일시정지 중 다시 그리기용)
@@ -197,6 +204,18 @@ class PlotPanel(QWidget):
         self.count.currentIndexChanged.connect(lambda _i: self._apply_count())
         self.count.setCurrentIndex(DEFAULT_COUNT - 1)
         self._apply_count()
+
+    def update_record_button(self) -> None:
+        c = self.ctl.csv
+        if c is None:
+            txt, style = "● CSV 기록", rec_button_style(False)
+        else:
+            txt, style = f"■ 기록 정지  {fmt_elapsed(c.elapsed_s)}", rec_button_style(True)
+        if txt != self.btn_rec.text():
+            self.btn_rec.setText(txt)
+        if style != self.btn_rec.styleSheet():
+            self.btn_rec.setStyleSheet(style)
+        self.btn_rec.setEnabled(self.ctl.connected)
 
     # ------------------------------------------------------------ 설정
     @property
@@ -248,6 +267,7 @@ class PlotPanel(QWidget):
         """
         if not self.isVisible():
             return
+        self.update_record_button()
         paused = self.pause.isChecked()
         if paused and not force:
             return

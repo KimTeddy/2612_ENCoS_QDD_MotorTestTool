@@ -25,6 +25,7 @@ from .panels.control import ControlPanel, SafetyPanel
 from .panels.diagnostics import DiagnosticsPanel
 from .panels.log import LogPanel
 from .panels.plot import PlotPanel
+from .panels.record import RecordPanel
 from .panels.settings import SettingsPanel
 from .panels.status import StatusPanel
 
@@ -75,9 +76,11 @@ class MainWindow(QMainWindow):
         #  → 로그를 오른쪽에 두어 왼쪽 칸이 창 높이 전체를 쓰도록 함
         self.tabs = QTabWidget()
         self.plot = PlotPanel(ctl)
+        self.record = RecordPanel(ctl)
         self.settings_panel = SettingsPanel(ctl)
         self.diag = DiagnosticsPanel(ctl)
         self.tabs.addTab(self.plot, "실시간 그래프")
+        self.tabs.addTab(self.record, "데이터 기록")
         self.tabs.addTab(self.settings_panel, "조회 / 설정")
         self.tabs.addTab(self.diag, "통신 진단")
         self.log = LogPanel()
@@ -112,6 +115,9 @@ class MainWindow(QMainWindow):
         ctl.jobDone.connect(self._job_done)
         self.safety.safetyApplied.connect(lambda s: self.control.apply_limits(s, None))
         self.btn_estop_top.clicked.connect(self.control.estop)
+        self.plot.recordToggleRequested.connect(self.record.toggle)
+        ctl.recordingChanged.connect(self.plot.update_record_button)
+        ctl.connectedChanged.connect(lambda _c: self.plot.update_record_button())
 
         # 단축키: 비상정지는 어디서든
         for key in (Qt.Key_Escape, Qt.Key_Space):
@@ -257,6 +263,18 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             pass
         try:
+            rate = st.value("record/rate")
+            if rate:
+                self.record.rate.setValue(int(float(rate)))
+            fields = st.value("record/fields")
+            if fields is not None:
+                self.record.set_fields([f for f in str(fields).split(",") if f])
+            d = st.value("record/dir")
+            if d:
+                self.record.set_dir(str(d))
+        except (TypeError, ValueError):
+            pass
+        try:
             s = SafetyLimits(
                 max_current_a=float(st.value("safety/max_current", 10.0)),
                 max_torque_nm=float(st.value("safety/max_torque", 20.0)),
@@ -282,6 +300,10 @@ class MainWindow(QMainWindow):
         st.setValue("motor_id", self.conn.motor_id.value())
         st.setValue("plot/types", ",".join(self.plot.plot_types()))
         st.setValue("plot/count", self.plot.plot_count())
+        st.setValue("record/rate", self.record.rate.value())
+        st.setValue("record/fields", ",".join(self.record.fields()))
+        # 기본 폴더는 실행 폴더 기준 상대경로 그대로 저장 (프로그램 폴더를 옮겨도 따라감)
+        st.setValue("record/dir", self.ctl.record_dir)
         s = self.safety.current()
         st.setValue("safety/max_current", s.max_current_a)
         st.setValue("safety/max_torque", s.max_torque_nm)

@@ -72,12 +72,48 @@ run_cli.bat ports      시리얼 포트 목록
    - **실시간 그래프**: 그래프마다 위쪽 목록에서 표시할 데이터를 고릅니다.
      - 위치(°/rad), 속도(rpm/rad/s), 상전류, 추정 토크, 위치/속도 오차(목표−측정), 모터/MOS 온도
      - 그래프 수는 1~4개. 고른 종류와 개수는 다음 실행 때도 유지됩니다.
+     - 오른쪽 위 **[● CSV 기록]** 버튼으로 데이터 기록 탭의 설정 그대로 기록을 시작/정지합니다.
+   - **데이터 기록**: CSV 로 저장할 데이터, 열 순서, 샘플링 주파수, 저장 폴더를 고르고 기록합니다 (아래 참고).
    - **조회 / 설정**
      - 전체 파라미터 조회, ID 변경/리셋, 영점 설정 (정지 상태에서만)
      - 고급 설정 (체크해서 잠금 해제): 가속도, CAN 타임아웃, PVT 범위, PID
-   - **통신 진단**: 통계, 루프 설정, CSV 기록, raw CAN 로그
+   - **통신 진단**: 통계, 루프 설정, raw CAN 로그
 
-로그는 `logs/` 폴더에 저장됩니다 (`encos_gui.log`, `record_*.csv`, `raw_*.log`).
+프로그램 로그는 `logs/` 폴더에 저장됩니다 (`encos_gui.log`, `raw_*.log`).
+
+### CSV 데이터 기록 (데이터 기록 탭)
+1. **저장할 데이터와 순서**: 저장할 항목을 체크합니다. 체크한 항목이 위에서부터 번호 순서대로 CSV 의 열이 됩니다.
+   - 순서는 항목을 끌어서 놓거나 **▲ 위로 / ▼ 아래로** 로 바꿉니다.
+   - 체크하면 체크된 묶음의 맨 끝(마지막 열)으로 갑니다.
+2. **샘플링 주파수** (1~1000 Hz): 이 주기마다 그 순간의 최신값을 한 행으로 저장합니다.
+3. **저장 폴더**: 기본은 실행 폴더 안의 `data\` 입니다. [변경…] 으로 바꿀 수 있습니다.
+4. **[● 기록 시작]** → **[■ 기록 정지]**. 그래프 탭의 버튼으로도 같은 설정으로 시작/정지할 수 있습니다.
+
+파일명은 `YYMMDD_HHMM_<샘플링주파수>Hz_<이름1>+<이름2>+....csv` 입니다.
+- 예: `261217_1530_100Hz_t+pos_deg+spd_rpm+cur_A.csv`
+- 시각은 기록을 시작한 때입니다. 같은 이름의 파일이 있으면 덮어쓰지 않고 `_2`, `_3` 을 붙입니다.
+- 첫 줄은 머리글(아래 이름), 값이 없으면 빈 칸입니다 (예: 서보 속도 모드에서 목표 위치).
+
+| 이름 | 내용 | 단위 |
+|---|---|---|
+| `t` | 시간 (기록 시작 = 0, 실제 샘플링 시각) | s |
+| `pos_deg` / `pos_rad` | 위치 | ° / rad |
+| `spd_rpm` / `spd_rads` | 속도 | rpm / rad/s |
+| `cur_A` | 상전류 | A |
+| `tq_Nm` | 추정 토크 (전류 × Kt) | Nm |
+| `sp_pos_deg`, `sp_spd_rpm`, `sp_cur_A`, `sp_tq_Nm` | 목표 위치/속도/전류/토크 (해당 모드일 때만) | °, rpm, A, Nm |
+| `temp_motor_C`, `temp_mos_C` | 모터 / MOS 온도 | °C |
+| `mode` | 제어 모드 번호: 0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD) | |
+| `err` | 모터 오류 코드 (0 정상) | |
+| `fb_age_ms` | 그 행의 값이 몇 ms 전에 받은 피드백인지 | ms |
+
+샘플링 주파수를 고를 때 참고할 피드백 갱신 속도 (제어 주기 200 Hz 기준):
+- 힘-위치 모드: 위치/속도/전류 모두 약 200 Hz
+- 서보 위치/서보 속도/전류/토크 모드: 위치, 속도 각각 약 80 Hz (응답 종류를 번갈아 받기 때문)
+- 비활성(정지): 약 10 Hz
+
+샘플링 주파수가 이보다 높으면 같은 값이 반복해서 저장됩니다.
+PC 가 잠깐 멈춰 한 주기 이상 늦어지면 밀린 샘플은 몰아서 쓰지 않고 건너뜁니다 (`t` 열에 간격으로 보이고, 이벤트 로그에 개수가 남음).
 
 ### 처음 하드웨어 연결 시 점검 순서
 1. 연결 → 정상 통신 확인 → 조회/설정 탭 **[전체 파라미터 조회]**. PVT 범위가 아래 값과 같은지 확인합니다.
@@ -117,7 +153,9 @@ run_cli.bat --port COM5 --id 1 query                    PVT 범위 + 전체 파�
 run_cli.bat --port COM5 --id 1 monitor                  상태 모니터 (모터 상태 변경 없음)
 run_cli.bat --port COM5 --id 1 run --mode speed --value 10 --current-limit 5 --duration 5
 run_cli.bat --port COM5 --id 1 run --mode speed --value 0 --duration 1800 --report 10 --raw-log   (30분 안정성 시험)
+run_cli.bat --port COM5 --id 1 run --mode position --value 30 --duration 5 --csv --csv-rate 200 --csv-fields t,pos_deg,sp_pos_deg,cur_A
 ```
+- `--csv`: 데이터 기록 탭과 같은 CSV 기록. `--csv-rate` 샘플링 주파수(기본 100), `--csv-fields` 열과 순서, `--csv-dir` 저장 폴더(기본 `data`)
 - `run` 의 모드: `position`(deg) / `speed`(rpm) / `current`(A) / `torque`(Nm) / `fph`(deg, `--kp --kd --tff`)
 - 종료하거나 Ctrl+C 를 누르면 자동으로 해제(0 A)됩니다.
 - exe 버전은 `run_cli.bat` 대신 `encos-cli.exe` 를 씁니다.
@@ -152,6 +190,7 @@ with Bus("COM5") as bus:
 - 단발 명령: `m.query(code)`, `m.query_all()`, `m.set_zero()`, `m.set_id(n)`, `m.set_can_timeout(ms)`, `m.set_acceleration()`, `m.set_speed_pi()` 등
 - 저수준: `encos.protocol` (페이로드 인코딩/디코딩, I/O 없음), `bus.request(can_id, data, match, timeout)`
 - 하드웨어 없이 개발: `from encos.simulator import SimTransport; Bus(transport=SimTransport())`
+- CSV 기록: `rec = CsvRecorder(m, ["t", "pos_deg", "cur_A"], rate_hz=100, folder="data"); rec.start(); ...; rec.stop()` (`from encos.recorder import CsvRecorder`)
 
 ---
 
@@ -180,7 +219,7 @@ encos/            Qt 비의존 코어 라이브러리
   bus.py          RX 스레드, 요청/응답 매칭, 자동 재연결, 이벤트 로그
   motor.py        제어 루프, 상태 머신, 조회/설정 API
   simulator.py    가상 모듈+모터 (장애 주입 가능)
-  recorder.py     CSV / raw 로그
+  recorder.py     CSV 데이터 기록(고정 샘플링 주파수) / raw CAN 로그
 encos_gui/        PySide6 + pyqtgraph GUI
 tools/cli.py      명령줄 도구
 tools/build_exe.bat, tools/encos.spec   exe 빌드

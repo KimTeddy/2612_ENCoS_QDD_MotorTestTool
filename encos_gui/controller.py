@@ -16,10 +16,11 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from encos.bus import Bus, EventLog
 from encos.models import MODELS
 from encos.motor import Link, Motor, MotorSnapshot, SafetyLimits
-from encos.recorder import CsvRecorder, RawFrameLogger
+from encos.recorder import DEFAULT_RECORD_FIELDS, CsvRecorder, RawFrameLogger
 from encos.transport import TransportError
 
 SIM_PORT = "SIM"
+DEFAULT_RECORD_DIR = "data"  # 실행 폴더 기준
 
 
 class MotorController(QObject):
@@ -48,6 +49,10 @@ class MotorController(QObject):
         self.response_timeout = 0.02
         self.lost_timeout = 0.3
         self.fault_action = "hold"
+        # CSV 데이터 기록 설정 (데이터 기록 탭에서 바꿈)
+        self.record_fields: list[str] = list(DEFAULT_RECORD_FIELDS)
+        self.record_rate_hz = 100.0
+        self.record_dir = DEFAULT_RECORD_DIR
 
         self._timer = QTimer(self)
         self._timer.setInterval(33)
@@ -173,20 +178,36 @@ class MotorController(QObject):
             m.fault_action = fault_action
 
     # ------------------------------------------------------------ 기록
-    def start_csv(self) -> str | None:
-        if self.motor is None or self.csv is not None:
-            return None
-        self.csv = CsvRecorder(self.motor)
-        self.csv.start()
-        self.events.info(f"CSV 기록 시작: {self.csv.path}")
+    def start_csv(self) -> str:
+        """현재 기록 설정으로 CSV 기록 시작. 실패하면 ValueError/OSError (메시지는 이벤트 로그에도 남김)."""
+        if self.csv is not None:
+            return self.csv.path
+        if self.motor is None:
+            raise ValueError("모터에 연결한 뒤 기록할 수 있습니다.")
+        try:
+            rec = CsvRecorder(self.motor, self.record_fields, self.record_rate_hz, self.record_dir or DEFAULT_RECORD_DIR)
+            rec.start()
+        except (OSError, ValueError) as e:
+            self.events.error(f"CSV 기록 시작 실패: {e}")
+            raise
+        self.csv = rec
+        self.events.info(
+            f"CSV 기록 시작 ({rec.rate_hz:g} Hz, {len(rec.fields)}개 열: {', '.join(rec.header)}): {rec.path}"
+        )
         self.recordingChanged.emit()
-        return self.csv.path
+        return rec.path
 
     def stop_csv(self) -> None:
         if self.csv is not None:
             rec, self.csv = self.csv, None
             rec.stop()
-            self.events.info(f"CSV 기록 종료: {rec.path} ({rec.written} 행)")
+            extra = []
+            if rec.skipped:
+                extra.append(f"지연으로 건너뛴 샘플 {rec.skipped}")
+            if rec.dropped:
+                extra.append(f"버퍼 초과로 버린 샘플 {rec.dropped}")
+            note = f" — {', '.join(extra)}" if extra else ""
+            self.events.info(f"CSV 기록 종료: {rec.path} ({rec.written} 행, {rec.elapsed_s:.1f} s){note}")
             self.recordingChanged.emit()
 
     def start_raw(self) -> str | None:

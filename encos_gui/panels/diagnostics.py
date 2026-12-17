@@ -111,21 +111,16 @@ class DiagnosticsPanel(QScrollArea):
         fl.addRow(note)
         lay.addWidget(gl)
 
-        gr = QGroupBox("기록")
+        gr = QGroupBox("raw CAN 로그 (CSV 데이터 기록은 '데이터 기록' 탭)")
         rl = QGridLayout(gr)
-        self.btn_csv = QPushButton("CSV 데이터 기록 시작")
-        self.btn_csv.clicked.connect(self._toggle_csv)
-        self.lbl_csv = QLabel("-")
         self.btn_raw = QPushButton("raw CAN 로그 시작")
         self.btn_raw.clicked.connect(self._toggle_raw)
         self.lbl_raw = QLabel("-")
         self.btn_folder = QPushButton("logs 폴더 열기")
         self.btn_folder.clicked.connect(self._open_folder)
-        rl.addWidget(self.btn_csv, 0, 0)
-        rl.addWidget(self.lbl_csv, 0, 1)
-        rl.addWidget(self.btn_raw, 1, 0)
-        rl.addWidget(self.lbl_raw, 1, 1)
-        rl.addWidget(self.btn_folder, 2, 0)
+        rl.addWidget(self.btn_raw, 0, 0)
+        rl.addWidget(self.lbl_raw, 0, 1)
+        rl.addWidget(self.btn_folder, 1, 0)
         rl.setColumnStretch(1, 1)
         lay.addWidget(gr)
 
@@ -153,12 +148,6 @@ class DiagnosticsPanel(QScrollArea):
             f"LOST {self.lost_to.value():.0f} ms, 오류 시 {self.fault.currentText()}"
         )
 
-    def _toggle_csv(self) -> None:
-        if self.ctl.csv is None:
-            self.ctl.start_csv()
-        else:
-            self.ctl.stop_csv()
-
     def _toggle_raw(self) -> None:
         if self.ctl.raw is None:
             self.ctl.start_raw()
@@ -170,13 +159,9 @@ class DiagnosticsPanel(QScrollArea):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath("logs")))
 
     def _rec_changed(self) -> None:
-        on = self.ctl.connected
-        self.btn_csv.setEnabled(on)
-        self.btn_raw.setEnabled(on)
-        c, r = self.ctl.csv, self.ctl.raw
-        self.btn_csv.setText("CSV 기록 정지" if c else "CSV 데이터 기록 시작")
+        self.btn_raw.setEnabled(self.ctl.connected)
+        r = self.ctl.raw
         self.btn_raw.setText("raw CAN 로그 정지" if r else "raw CAN 로그 시작")
-        self.lbl_csv.setText(c.path if c else "-")
         self.lbl_raw.setText(r.path if r else "-")
 
     def update_snapshot(self, s: MotorSnapshot) -> None:

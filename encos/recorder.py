@@ -1,20 +1,25 @@
 """데이터 기록 (CSV) 과 raw CAN 프레임 로그.
 
-수신 스레드에서는 큐에 넣기만 하고, 파일 쓰기는 별도 스레드가 한다
+수신/샘플링 스레드에서는 큐에 넣기만 하고, 파일 쓰기는 별도 스레드가 한다
 (디스크 I/O 지연이 통신 스레드를 막지 않도록).
 """
 
 from __future__ import annotations
 
 import csv
+import math
 import os
 import queue
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Iterable
 
 from .bus import Bus
 from .framing import CanFrame
+from .motor import FEEDBACK_COLUMNS, MODE_CODE, ControlMode
+from .protocol import RPM_PER_RAD_S
 
 
 class _QueueWriter:
@@ -33,15 +38,19 @@ class _QueueWriter:
             self.dropped += 1
 
     def start(self) -> None:
+        """파일을 연다 (실패하면 OSError 를 호출한 쪽에 그대로 던짐) → 쓰기 스레드 시작."""
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        fh = self._open()
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name=f"writer-{os.path.basename(self.path)}", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, args=(fh,), name=f"writer-{os.path.basename(self.path)}", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=3.0)
+            self._thread.join(timeout=5.0)
             self._thread = None
 
     def _open(self):
@@ -50,8 +59,8 @@ class _QueueWriter:
     def _write(self, fh, item) -> None:
         raise NotImplementedError
 
-    def _run(self) -> None:
-        with self._open() as fh:
+    def _run(self, fh) -> None:
+        with fh:
             last_flush = time.monotonic()
             while not (self._stop.is_set() and self._q.empty()):
                 try:
@@ -66,32 +75,237 @@ class _QueueWriter:
                     last_flush = time.monotonic()
 
 
-class CsvRecorder(_QueueWriter):
-    """Motor 피드백을 CSV 로 기록. motor.add_feedback_listener 로 연결."""
+# ---------------------------------------------------------------------------
+# CSV 데이터 기록 (고정 샘플링 주파수)
+# ---------------------------------------------------------------------------
 
-    def __init__(self, motor, path: str | None = None):
+
+@dataclass(frozen=True)
+class RecordField:
+    """CSV 에 저장할 수 있는 데이터 한 종류."""
+
+    name: str  # CSV 머리글이자 파일명에 들어가는 이름
+    label: str  # 화면 표시용 한국어 이름
+    unit: str
+    src: str  # FEEDBACK_COLUMNS 의 열 이름, 또는 't' / 'fb_age_s'
+    scale: float = 1.0
+    kind: str = "float"  # float | int | time
+    help: str = ""
+
+    @property
+    def title(self) -> str:
+        u = f" [{self.unit}]" if self.unit else ""
+        return f"{self.label}{u}"
+
+
+RECORD_FIELDS: tuple[RecordField, ...] = (
+    RecordField("t", "시간 (기록 시작 = 0)", "s", "t", kind="time", help="실제 샘플링 시각"),
+    RecordField("pos_deg", "위치", "°", "position_deg"),
+    RecordField("pos_rad", "위치", "rad", "position_deg", math.pi / 180.0),
+    RecordField("spd_rpm", "속도", "rpm", "speed_rpm"),
+    RecordField("spd_rads", "속도", "rad/s", "speed_rpm", 1.0 / RPM_PER_RAD_S),
+    RecordField("cur_A", "상전류", "A", "current_a"),
+    RecordField("tq_Nm", "추정 토크 (전류 × Kt)", "Nm", "torque_est_nm"),
+    RecordField("sp_pos_deg", "목표 위치", "°", "sp_position_deg", help="해당 모드가 아니면 빈 칸"),
+    RecordField("sp_spd_rpm", "목표 속도", "rpm", "sp_speed_rpm", help="해당 모드가 아니면 빈 칸"),
+    RecordField("sp_cur_A", "목표 전류", "A", "sp_current_a", help="해당 모드가 아니면 빈 칸"),
+    RecordField("sp_tq_Nm", "목표 토크", "Nm", "sp_torque_nm", help="해당 모드가 아니면 빈 칸"),
+    RecordField("temp_motor_C", "모터 온도", "°C", "motor_temp_c"),
+    RecordField("temp_mos_C", "MOS 온도", "°C", "mos_temp_c"),
+    RecordField(
+        "mode",
+        "제어 모드 번호",
+        "",
+        "mode",
+        kind="int",
+        help="0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD)",
+    ),
+    RecordField("err", "모터 오류 코드", "", "error", kind="int", help="0 정상, 1~7 매뉴얼 오류 코드"),
+    RecordField(
+        "fb_age_ms", "피드백 경과 시간", "ms", "fb_age_s", 1000.0, help="그 행의 값이 몇 ms 전에 받은 피드백인지"
+    ),
+)
+RECORD_FIELD_BY_NAME = {f.name: f for f in RECORD_FIELDS}
+DEFAULT_RECORD_FIELDS = ("t", "pos_deg", "spd_rpm", "cur_A", "sp_pos_deg", "sp_spd_rpm", "sp_cur_A")
+MAX_RECORD_RATE_HZ = 1000.0
+# Windows 기본 경로 길이 제한(260자) 안쪽으로
+MAX_PATH_LEN = 240
+
+
+def format_rate(rate_hz: float) -> str:
+    return f"{float(rate_hz):g}"
+
+
+def record_filename(rate_hz: float, names: Iterable[str], when: datetime | None = None) -> str:
+    """YYMMDD_HHMM_<샘플링주파수>Hz_<이름1>+<이름2>+....csv"""
+    when = when or datetime.now()
+    return f"{when:%y%m%d_%H%M}_{format_rate(rate_hz)}Hz_{'+'.join(names)}.csv"
+
+
+def make_record_path(folder: str, rate_hz: float, names: Iterable[str], when: datetime | None = None) -> str:
+    """저장 경로. 같은 이름의 파일이 있으면 덮어쓰지 않고 _2, _3 ... 을 붙인다.
+
+    경로가 너무 길면(Windows 260자 제한) 뒤쪽 이름을 줄이고 '+외N' 을 붙인다 (CSV 머리글에는 전부 있음).
+    """
+    names = list(names)
+    when = when or datetime.now()
+    folder = os.path.abspath(folder)
+    shown = list(names)
+    fname = record_filename(rate_hz, shown, when)
+    while len(os.path.join(folder, fname)) > MAX_PATH_LEN - 4 and len(shown) > 1:
+        shown.pop()
+        rest = len(names) - len(shown)
+        fname = record_filename(rate_hz, shown + [f"외{rest}"], when)
+    path = os.path.join(folder, fname)
+    stem, ext = os.path.splitext(path)
+    k = 2
+    while os.path.exists(path):
+        path = f"{stem}_{k}{ext}"
+        k += 1
+    return path
+
+
+class CsvRecorder(_QueueWriter):
+    """고정 샘플링 주파수로 모터의 최신 상태를 CSV 에 기록.
+
+    - 샘플링 스레드가 1/rate_hz 마다 motor.sample() 로 그 순간의 최신값을 읽어 큐에 넣는다.
+      값은 마지막으로 받은 피드백 값이다 (피드백은 제어 주기마다 들어옴).
+    - 쓰기 스레드가 고른 열만 고른 순서대로 파일에 쓴다.
+    - 시간 열 t 는 실제 샘플링 시각 (기록 시작 = 0 s). 지연으로 건너뛴 샘플 수는 skipped.
+    - 값이 없으면(NaN) 빈 칸으로 쓴다.
+    """
+
+    def __init__(
+        self,
+        motor,
+        fields: Iterable[str] = DEFAULT_RECORD_FIELDS,
+        rate_hz: float = 100.0,
+        folder: str = "data",
+        path: str | None = None,
+    ):
+        names = list(fields)
+        unknown = [n for n in names if n not in RECORD_FIELD_BY_NAME]
+        if unknown:
+            raise ValueError(f"알 수 없는 기록 항목: {', '.join(unknown)}")
+        if not names:
+            raise ValueError("기록할 데이터를 하나 이상 고르세요.")
+        if len(set(names)) != len(names):
+            raise ValueError("같은 항목이 두 번 들어 있습니다.")
+        rate_hz = float(rate_hz)
+        if not (0.0 < rate_hz <= MAX_RECORD_RATE_HZ):
+            raise ValueError(f"샘플링 주파수는 0 초과 {MAX_RECORD_RATE_HZ:g} Hz 이하여야 합니다.")
+        self.started_at = datetime.now()
         if path is None:
-            path = os.path.join("logs", f"record_{datetime.now():%Y%m%d_%H%M%S}.csv")
+            path = make_record_path(folder, rate_hz, names, self.started_at)
         super().__init__(path)
         self.motor = motor
-        self._cb = self._put
+        self.fields = [RECORD_FIELD_BY_NAME[n] for n in names]
+        self.rate_hz = rate_hz
+        self.samples = 0
+        self.skipped = 0
+        self._t0: float | None = None
+        self._t_end: float | None = None
+        self._sampling_stop = threading.Event()
+        self._sampler: threading.Thread | None = None
+        self._getters = [self._make_getter(f) for f in self.fields]
 
+    # ---------------------------------------------------------------- 열
+    @staticmethod
+    def _make_getter(f: RecordField):
+        if f.kind == "time":
+            return lambda t, row, age: f"{t:.5f}"
+        if f.src == "mode":
+
+            def get_mode(t, row, age):
+                try:
+                    return str(MODE_CODE[ControlMode(row[1])])
+                except (ValueError, KeyError):
+                    return ""
+
+            return get_mode
+        if f.src == "fb_age_s":
+            scale = f.scale
+            return lambda t, row, age: "" if age != age else f"{age * scale:.1f}"
+        i = FEEDBACK_COLUMNS.index(f.src)
+        if f.kind == "int":
+            return lambda t, row, age: str(int(row[i]))
+        scale = f.scale
+
+        def get(t, row, age):
+            v = row[i]
+            if v is None or v != v:
+                return ""
+            return f"{v * scale:.7g}"
+
+        return get
+
+    @property
+    def header(self) -> list[str]:
+        return [f.name for f in self.fields]
+
+    @property
+    def elapsed_s(self) -> float:
+        if self._t0 is None:
+            return 0.0
+        end = self._t_end if self._t_end is not None else time.perf_counter()
+        return end - self._t0
+
+    @property
+    def running(self) -> bool:
+        return self._sampler is not None
+
+    # ---------------------------------------------------------------- 파일
     def _open(self):
         fh = open(self.path, "w", newline="", encoding="utf-8")
-        csv.writer(fh).writerow(self.motor.FEEDBACK_COLUMNS)
         self._csv = csv.writer(fh)
+        self._csv.writerow(self.header)
         return fh
 
-    def _write(self, fh, row) -> None:
-        self._csv.writerow([f"{v:.6g}" if isinstance(v, float) else v for v in row])
+    def _write(self, fh, item) -> None:
+        t, row, age = item
+        self._csv.writerow([g(t, row, age) for g in self._getters])
 
+    # ---------------------------------------------------------------- 샘플링
     def start(self) -> None:
         super().start()
-        self.motor.add_feedback_listener(self._cb)
+        self._sampling_stop.clear()
+        self._t0 = time.perf_counter()
+        self._t_end = None
+        self._sampler = threading.Thread(target=self._sample_loop, name="csv-sampler", daemon=True)
+        self._sampler.start()
 
     def stop(self) -> None:
-        self.motor.remove_feedback_listener(self._cb)
+        self._sampling_stop.set()
+        if self._sampler is not None:
+            self._sampler.join(timeout=3.0)
+            self._sampler = None
+        if self._t0 is not None and self._t_end is None:
+            self._t_end = time.perf_counter()
         super().stop()
+
+    def _sample_loop(self) -> None:
+        period = 1.0 / self.rate_hz
+        t0 = self._t0
+        k = 0
+        while not self._sampling_stop.is_set():
+            target = t0 + k * period
+            now = time.perf_counter()
+            if now < target:
+                # 정지 요청에 빨리 반응하도록 최대 50 ms 씩 나눠 잔다
+                time.sleep(min(target - now, 0.05))
+                continue
+            behind = int((now - target) / period)
+            if behind:  # 한 주기 이상 늦었으면 밀린 샘플은 건너뜀 (같은 값을 몰아서 쓰지 않음)
+                self.skipped += behind
+                k += behind
+            try:
+                row, age = self.motor.sample()
+            except Exception:
+                row, age = None, math.nan
+            if row is not None:
+                self._put((now - t0, row, age))
+                self.samples += 1
+            k += 1
 
 
 class RawFrameLogger(_QueueWriter):
