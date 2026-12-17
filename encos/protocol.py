@@ -16,6 +16,7 @@ import struct
 from dataclasses import dataclass, field
 from enum import IntEnum
 
+from .i18n import N_, tr
 from .models import PVTLimits
 
 CONFIG_CAN_ID = 0x7FF  # 영점/ID 설정·조회 전용 식별자
@@ -87,46 +88,50 @@ class QueryCode(IntEnum):
     ENCODER = 39
 
 
+# 화면 표시용 이름 (N_: 쓰는 곳에서 tr() 로 번역)
 QUERY_NAMES_KO: dict[int, str] = {
-    QueryCode.POSITION: "현재 위치 (deg)",
-    QueryCode.SPEED: "현재 속도 (rpm)",
-    QueryCode.CURRENT: "현재 상전류 (A)",
-    QueryCode.POWER: "현재 입력 전력 (W)",
-    QueryCode.ACCELERATION: "가속도 (rad/s²)",
-    QueryCode.KT: "토크 상수 Kt (Nm/A)",
-    QueryCode.PVT_KP: "PVT KP 범위",
-    QueryCode.PVT_KD: "PVT KD 범위",
-    QueryCode.PVT_POS: "PVT 위치 범위 (rad)",
-    QueryCode.PVT_SPD: "PVT 속도 범위 (rad/s)",
-    QueryCode.PVT_TOR: "PVT 토크 범위 (Nm)",
-    QueryCode.PVT_CUR: "PVT 전류 범위 (A)",
+    QueryCode.POSITION: N_("현재 위치 (deg)"),
+    QueryCode.SPEED: N_("현재 속도 (rpm)"),
+    QueryCode.CURRENT: N_("현재 상전류 (A)"),
+    QueryCode.POWER: N_("현재 입력 전력 (W)"),
+    QueryCode.ACCELERATION: N_("가속도 (rad/s²)"),
+    QueryCode.KT: N_("토크 상수 Kt (Nm/A)"),
+    QueryCode.PVT_KP: N_("PVT KP 범위"),
+    QueryCode.PVT_KD: N_("PVT KD 범위"),
+    QueryCode.PVT_POS: N_("PVT 위치 범위 (rad)"),
+    QueryCode.PVT_SPD: N_("PVT 속도 범위 (rad/s)"),
+    QueryCode.PVT_TOR: N_("PVT 토크 범위 (Nm)"),
+    QueryCode.PVT_CUR: N_("PVT 전류 범위 (A)"),
     QueryCode.MCU_UUID: "MCU UUID",
-    QueryCode.VERSION: "HW/SW 버전",
-    QueryCode.CAN_TIMEOUT: "CAN 타임아웃 (ms)",
-    QueryCode.CURRENT_PI: "전류 루프 KP/KI",
-    QueryCode.SPEED_PI: "속도 루프 KP/KI",
-    QueryCode.POSITION_PD: "위치 루프 KP/KD",
-    QueryCode.KT_CALIB_ENABLE: "Kt 보정 모드",
-    QueryCode.KT_TABLE: "Kt 분할 계수표",
-    QueryCode.BRAKE_STATUS: "브레이크 상태",
-    QueryCode.ZERO_OFFSET: "영점 오프셋 (deg)",
-    QueryCode.ENCODER: "엔코더 각도",
+    QueryCode.VERSION: N_("HW/SW 버전"),
+    QueryCode.CAN_TIMEOUT: N_("CAN 타임아웃 (ms)"),
+    QueryCode.CURRENT_PI: N_("전류 루프 KP/KI"),
+    QueryCode.SPEED_PI: N_("속도 루프 KP/KI"),
+    QueryCode.POSITION_PD: N_("위치 루프 KP/KD"),
+    QueryCode.KT_CALIB_ENABLE: N_("Kt 보정 모드"),
+    QueryCode.KT_TABLE: N_("Kt 분할 계수표"),
+    QueryCode.BRAKE_STATUS: N_("브레이크 상태"),
+    QueryCode.ZERO_OFFSET: N_("영점 오프셋 (deg)"),
+    QueryCode.ENCODER: N_("엔코더 각도"),
 }
 
 ERROR_TEXT_KO = {
-    0: "정상",
-    1: "모터 과열",
-    2: "모터 과전류",
-    3: "전압 과다",
-    4: "전압 부족",
-    5: "엔코더 오류",
-    6: "브레이크 전압 과다",
-    7: "DRV 드라이버 오류",
+    0: N_("정상"),
+    1: N_("모터 과열"),
+    2: N_("모터 과전류"),
+    3: N_("전압 과다"),
+    4: N_("전압 부족"),
+    5: N_("엔코더 오류"),
+    6: N_("브레이크 전압 과다"),
+    7: N_("DRV 드라이버 오류"),
 }
 
 
 def error_text(code: int) -> str:
-    return ERROR_TEXT_KO.get(code, f"알 수 없는 오류({code})")
+    """오류 코드의 설명 (현재 언어로 번역). 코드 번호는 부르는 쪽에서 붙인다."""
+    if code in ERROR_TEXT_KO:
+        return tr(ERROR_TEXT_KO[code])
+    return tr("알 수 없는 오류")
 
 
 # ---------------------------------------------------------------------------

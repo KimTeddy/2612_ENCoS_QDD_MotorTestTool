@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Callable
 
 from .framing import CanFrame, FrameDecoder, encode_frame
+from .i18n import tr
 from .transport import SerialTransport, Transport, TransportError, TransportWriteTimeout
 
 log = logging.getLogger("encos")
@@ -194,7 +195,7 @@ class Bus:
         self._running = True
         self._rx_thread = threading.Thread(target=self._rx_loop, name="encos-rx", daemon=True)
         self._rx_thread.start()
-        self.events.info(f"포트 열림: {self.transport.description}")
+        self.events.info(tr("포트 열림: {desc}", desc=self.transport.description))
 
     def close(self) -> None:
         if not self._running:
@@ -211,7 +212,7 @@ class Bus:
             for w in self._waiters:
                 w.event.set()
             self._waiters.clear()
-        self.events.info("포트 닫힘")
+        self.events.info(tr("포트 닫힘"))
 
     def __enter__(self) -> "Bus":
         self.open()
@@ -320,7 +321,7 @@ class Bus:
             try:
                 frames = self._decoder.feed(chunk, t)
             except Exception as e:  # 방어용
-                self.events.error(f"프레임 디코드 예외: {e!r}")
+                self.events.error(tr("프레임 디코드 예외: {err}", err=repr(e)))
                 self._decoder.reset()
                 continue
             ds = self._decoder.stats
@@ -351,7 +352,7 @@ class Bus:
             except Exception as e:
                 self._stats.listener_errors += 1
                 if self._stats.listener_errors <= 5:
-                    self.events.error(f"수신 리스너 예외: {e!r}")
+                    self.events.error(tr("수신 리스너 예외: {err}", err=repr(e)))
 
     def _on_port_error(self, e: Exception) -> None:
         if not self._running:
@@ -366,7 +367,10 @@ class Bus:
             except Exception:
                 pass
         self._decoder.reset()
-        self.events.error(f"시리얼 포트 오류: {e}. " + ("자동 재연결 시도" if self.auto_reconnect else "재연결 필요"))
+        if self.auto_reconnect:
+            self.events.error(tr("시리얼 포트 오류: {err}. 자동 재연결 시도", err=e))
+        else:
+            self.events.error(tr("시리얼 포트 오류: {err}. 재연결 필요", err=e))
 
     def _try_reopen(self) -> None:
         if not self.auto_reconnect or not self._running:
@@ -384,7 +388,7 @@ class Bus:
         self._stats.reconnects += 1
         down = now - self._port_down_since if self._port_down_since else 0.0
         self._port_down_since = None
-        self.events.warn(f"시리얼 포트 재연결 성공 ({down:.1f}s 끊김)")
+        self.events.warn(tr("시리얼 포트 재연결 성공 ({down:.1f}s 끊김)", down=down))
 
     # -- stats ---------------------------------------------------------------
     def stats(self) -> BusStats:

@@ -6,6 +6,7 @@ import math
 
 from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel
 
+from encos.i18n import tr
 from encos.motor import MODE_TEXT_KO, ControlMode, MotorSnapshot, describe_setpoint
 from encos.protocol import RPM_PER_RAD_S
 
@@ -17,7 +18,7 @@ _BADGE = "padding:1px 6px;border-radius:3px;font-weight:bold;"
 
 class StatusPanel(QGroupBox):
     def __init__(self, parent=None):
-        super().__init__("모터 상태", parent)
+        super().__init__(tr("모터 상태"), parent)
         g = QGridLayout(self)
         g.setVerticalSpacing(1)
         g.setHorizontalSpacing(8)
@@ -42,11 +43,11 @@ class StatusPanel(QGroupBox):
 
         # (행, 왼쪽 라벨, 왼쪽 값, 오른쪽 라벨, 오른쪽 값)
         rows = [
-            ("위치", self.pos, "속도", self.spd),
+            (tr("위치"), self.pos, tr("속도"), self.spd),
             ("", self.pos_rad, "", self.spd_rad),
-            ("상전류", self.cur, "추정 토크", self.tq),
-            ("모터 온도", self.tmotor, "MOS 온도", self.tmos),
-            ("제어 모드", self.mode, "피드백 경과", self.age),
+            (tr("상전류"), self.cur, tr("추정 토크"), self.tq),
+            (tr("모터 온도"), self.tmotor, tr("MOS 온도"), self.tmos),
+            (tr("제어 모드"), self.mode, tr("피드백 경과"), self.age),
         ]
         for r, (la, va, lb, vb) in enumerate(rows):
             g.addWidget(lab(la), r, 0)
@@ -54,13 +55,13 @@ class StatusPanel(QGroupBox):
             g.addWidget(lab(lb), r, 2)
             g.addWidget(vb, r, 3)
         r = len(rows)
-        g.addWidget(lab("오류"), r, 0)
+        g.addWidget(lab(tr("오류")), r, 0)
         g.addWidget(self.err, r, 1, 1, 3)
-        g.addWidget(lab("목표값"), r + 1, 0)
+        g.addWidget(lab(tr("목표값")), r + 1, 0)
         g.addWidget(self.sp, r + 1, 1, 1, 3)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
-        self.tq.setToolTip("상전류 × Kt 로 계산한 추정값")
+        self.tq.setToolTip(tr("상전류 × Kt 로 계산한 추정값"))
         self._err_state = None
         self._mode_state = None
 
@@ -84,7 +85,7 @@ class StatusPanel(QGroupBox):
         key = (s.mode, id(s.setpoint), s.waveform)
         if key != self._mode_state:
             self._mode_state = key
-            self.mode.setText(MODE_TEXT_KO[s.mode])
+            self.mode.setText(tr(MODE_TEXT_KO[s.mode]))
             style = {
                 ControlMode.IDLE: f"color:{MUTED}",
                 ControlMode.HOLD: "color:white;background:#e65100",
@@ -93,5 +94,5 @@ class StatusPanel(QGroupBox):
             txt = describe_setpoint(s.setpoint)
             if s.waveform is not None:
                 w = s.waveform
-                txt += f"  + {w.kind} 진폭 {w.amplitude:g} @ {w.frequency_hz:g} Hz"
+                txt += "  + " + tr("{kind} 진폭 {amp:g} @ {freq:g} Hz", kind=w.kind, amp=w.amplitude, freq=w.frequency_hz)
             self.sp.set_full_text(txt)

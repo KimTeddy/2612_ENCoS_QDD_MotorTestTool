@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QComboBox,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -12,13 +13,15 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
     QTabWidget,
-    QToolBar,
+    QHBoxLayout,
     QVBoxLayout,
     QWidget,
 )
 
+from encos.i18n import LANGUAGES, get_language, set_language, tr
 from encos.motor import ControlMode, MotorNotReady, MotorSnapshot, SafetyLimits
 
+from . import i18n_en  # noqa: F401  (GUI 영어 사전 등록)
 from .controller import MotorController
 from .panels.connection import ConnectionBar
 from .panels.control import ControlPanel, SafetyPanel
@@ -28,32 +31,57 @@ from .panels.plot import PlotPanel
 from .panels.record import RecordPanel
 from .panels.settings import SettingsPanel
 from .panels.status import StatusPanel
+from .widgets import copy_widget_state
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, ctl: MotorController):
+    # 지금 살아 있는 메인 창. 언어를 바꾸면 창을 새로 만들어 바꿔 끼우므로 app.py 는 이것을 참조한다.
+    current: MainWindow | None = None
+
+    def __init__(self, ctl: MotorController, restore: bool = True):
+        """restore=False: 설정을 읽지 않음 (언어 변경 시 이전 창에서 상태를 넘겨받음)."""
         super().__init__()
         self.ctl = ctl
         self.settings = QSettings("ENCoS_motor_py", "MotorGUI")
         self.persist_settings = True  # 동작 확인용 실행(--quit-after)에서는 False
+        self._replaced = False  # 언어 변경으로 새 창에 자리를 넘겼음
         self.setWindowTitle("ENCoS Motor (Python) — EC-A13715-P1-12.67")
 
-        # 상단 연결 바
+        # 상단 바: 연결 | (빈칸) | 언어 | 비상정지
+        # QToolBar 는 폭이 모자라면 뒤쪽 항목을 » 메뉴로 숨기므로 쓰지 않는다 (비상정지는 항상 보여야 함)
         self.conn = ConnectionBar()
-        tb = QToolBar("연결")
-        tb.setObjectName("connToolbar")
-        tb.setMovable(False)
-        tb.addWidget(self.conn)
-        # 비상정지는 화면 어디서든 항상 보이도록 툴바에 고정
-        self.btn_estop_top = QPushButton("⛔ 비상정지 (Esc)")
-        self.btn_estop_top.setToolTip("서보 속도 0 rpm 유지 (HOLD). 단축키 Esc / Space")
+        # 언어 선택 (언어 이름은 각 언어로 표시)
+        self.lang = QComboBox()
+        for code, name in LANGUAGES.items():
+            self.lang.addItem(name, code)
+        self.lang.setCurrentIndex(max(0, self.lang.findData(get_language())))
+        self.lang.setToolTip(tr("화면 언어"))
+        self.lang.currentIndexChanged.connect(self._language_selected)
+        lang_icon = QLabel("🌐")
+        lang_icon.setToolTip(self.lang.toolTip())
+        self.btn_estop_top = QPushButton(tr("⛔ 비상정지 (Esc)"))
+        self.btn_estop_top.setToolTip(tr("서보 속도 0 rpm 유지 (HOLD). 단축키 Esc / Space"))
         self.btn_estop_top.setStyleSheet(
             "QPushButton{background:#c62828;color:white;font-weight:bold;font-size:12pt;padding:6px 14px;border-radius:4px}"
             "QPushButton:pressed{background:#8e0000}"
         )
-        tb.addWidget(self.btn_estop_top)
-        self.addToolBar(Qt.TopToolBarArea, tb)
-        self.toolbar = tb
+        top = QWidget()
+        top.setObjectName("topBar")
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(4, 3, 6, 3)
+        tl.addWidget(self.conn, 1)
+        tl.addSpacing(8)
+        tl.addWidget(self.btn_estop_top)
+        # 언어 선택은 오른쪽 탭 줄의 빈 오른쪽 끝에 둔다 (상단 바 폭을 늘리지 않도록)
+        lang_box = QWidget()
+        lb = QHBoxLayout(lang_box)
+        lb.setContentsMargins(0, 0, 4, 2)
+        lb.setSpacing(3)
+        lb.addWidget(lang_icon)
+        lb.addWidget(self.lang)
+        self._lang_box = lang_box
+        self.setMenuWidget(top)
+        self.toolbar = top
 
         # 좌측: 상태 + 제어 + 안전
         left = QWidget()
@@ -79,10 +107,11 @@ class MainWindow(QMainWindow):
         self.record = RecordPanel(ctl)
         self.settings_panel = SettingsPanel(ctl)
         self.diag = DiagnosticsPanel(ctl)
-        self.tabs.addTab(self.plot, "실시간 그래프")
-        self.tabs.addTab(self.record, "데이터 기록")
-        self.tabs.addTab(self.settings_panel, "조회 / 설정")
-        self.tabs.addTab(self.diag, "통신 진단")
+        self.tabs.addTab(self.plot, tr("실시간 그래프"))
+        self.tabs.addTab(self.record, tr("데이터 기록"))
+        self.tabs.addTab(self.settings_panel, tr("조회 / 설정"))
+        self.tabs.addTab(self.diag, tr("통신 진단"))
+        self.tabs.setCornerWidget(self._lang_box, Qt.TopRightCorner)
         self.log = LogPanel()
         right = QSplitter(Qt.Vertical)
         right.addWidget(self.tabs)
@@ -117,7 +146,7 @@ class MainWindow(QMainWindow):
         self.btn_estop_top.clicked.connect(self.control.estop)
         self.plot.recordToggleRequested.connect(self.record.toggle)
         ctl.recordingChanged.connect(self.plot.update_record_button)
-        ctl.connectedChanged.connect(lambda _c: self.plot.update_record_button())
+        ctl.connectedChanged.connect(self.plot.on_connected_changed)
 
         # 단축키: 비상정지는 어디서든
         for key in (Qt.Key_Escape, Qt.Key_Space):
@@ -135,8 +164,79 @@ class MainWindow(QMainWindow):
         self._plot_timer.timeout.connect(self.plot.refresh)
         self._plot_timer.start()
 
-        self._restore()
-        ctl.events.info("프로그램 시작. 포트를 선택하고 [연결] 하세요. 하드웨어 없이 연습하려면 SIM 을 선택.")
+        MainWindow.current = self
+        if restore:
+            self._restore()
+            ctl.events.info(tr("프로그램 시작. 포트를 선택하고 [연결] 하세요. 하드웨어 없이 연습하려면 SIM 을 선택."))
+
+    # ------------------------------------------------------------ 언어
+    def _language_selected(self, _i: int) -> None:
+        lang = self.lang.currentData()
+        if lang == get_language():
+            return
+        m = self.ctl.motor
+        if m is not None and m.mode != ControlMode.IDLE:
+            # 창을 다시 만들면 제어 탭의 입력값이 바뀔 수 있으므로 제어 중에는 막는다
+            QMessageBox.information(
+                self,
+                tr("언어 변경"),
+                tr("모터를 제어하는 중에는 언어를 바꿀 수 없습니다. 정지(0 A) 후 다시 선택하세요."),
+            )
+            self.lang.blockSignals(True)
+            self.lang.setCurrentIndex(max(0, self.lang.findData(get_language())))
+            self.lang.blockSignals(False)
+            return
+        set_language(lang)
+        if self.persist_settings:
+            self.settings.setValue("language", lang)
+        # 콤보박스 시그널 처리가 끝난 뒤에 창을 바꿔 끼운다
+        QTimer.singleShot(0, self._rebuild)
+
+    def _rebuild(self) -> None:
+        """현재 언어로 창을 새로 만들고 상태(연결, 창 크기, 입력값, 그래프 보기, 로그)를 넘긴다.
+
+        모터 연결과 제어 루프는 MotorController 에 있으므로 끊기지 않는다.
+        """
+        new = MainWindow(self.ctl, restore=False)
+        new.persist_settings = self.persist_settings
+        new._take_state_from(self)
+        new.show()
+        self._replaced = True
+        self.close()
+        self.deleteLater()
+        self.ctl.events.info(tr("화면 언어: {name}", name=LANGUAGES[get_language()]))
+
+    def _take_state_from(self, old: MainWindow) -> None:
+        # restoreGeometry 는 화면에 맞춰 위치/크기를 고칠 수 있으므로 그대로 복사
+        if old.isMaximized():
+            self.setGeometry(old.normalGeometry())
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        else:
+            self.setGeometry(old.geometry())
+        self.restoreState(old.saveState())
+        self.splitter.restoreState(old.splitter.saveState())
+        self.right_splitter.restoreState(old.right_splitter.saveState())
+        # 연결 바
+        c, o = self.conn, old.conn
+        c.select_port(o.port.currentData())
+        c.baud.setCurrentIndex(o.baud.currentIndex())
+        c.model.setCurrentIndex(o.model.currentIndex())
+        c.set_motor_id(o.motor_id.value())
+        c.set_connected(self.ctl.connected)
+        # 제어/안전/설정/진단 입력값 (범위를 먼저 맞춘 뒤 값 복사)
+        m = self.ctl.motor
+        self.control.apply_limits(self.ctl.safety, m.limits if m is not None and m.limits_synced else None)
+        for a, b in (
+            (old.control, self.control),
+            (old.safety, self.safety),
+            (old.settings_panel, self.settings_panel),
+            (old.diag, self.diag),
+        ):
+            copy_widget_state(a, b)
+        self.plot.take_state_from(old.plot)
+        self.tabs.setCurrentIndex(old.tabs.currentIndex())
+        self.log.add_events(self.ctl.events.since(0))
+        self.plot.update_record_button()
 
     # ------------------------------------------------------------ 연결
     def _connect(self, port: str, baud: int, motor_id: int, model: str) -> None:
@@ -144,14 +244,16 @@ class MainWindow(QMainWindow):
         if self.ctl.connect_motor(port, baud, motor_id, model):
             self.control.apply_limits(self.ctl.safety, None)
             self.safety.load(self.ctl.safety)
-            self.statusBar().showMessage(f"{port} 연결됨", 3000)
+            self.statusBar().showMessage(tr("{port} 연결됨", port=port), 3000)
         else:
-            QMessageBox.warning(self, "연결 실패", f"{port} 를 열 수 없습니다. 이벤트 로그를 확인하세요.")
+            QMessageBox.warning(self, tr("연결 실패"), tr("{port} 를 열 수 없습니다. 이벤트 로그를 확인하세요.", port=port))
 
     def _disconnect(self) -> None:
         m = self.ctl.motor
         if m is not None and m.mode != ControlMode.IDLE:
-            r = QMessageBox.question(self, "연결 해제", "모터가 제어 중입니다. 정지(0 A) 후 연결을 해제할까요?")
+            r = QMessageBox.question(
+                self, tr("연결 해제"), tr("모터가 제어 중입니다. 정지(0 A) 후 연결을 해제할까요?")
+            )
             if r != QMessageBox.Yes:
                 return
         self.ctl.disconnect_motor()
@@ -168,7 +270,7 @@ class MainWindow(QMainWindow):
         try:
             m.motor_id = v
         except MotorNotReady as e:
-            QMessageBox.warning(self, "ID 변경 불가", str(e))
+            QMessageBox.warning(self, tr("ID 변경 불가"), str(e))
             self.conn.set_motor_id(m.motor_id)
 
     def _job_done(self, tag: str, res, err) -> None:
@@ -176,12 +278,14 @@ class MainWindow(QMainWindow):
             self.control.apply_limits(self.ctl.safety, res.limits)
         if tag == "query_id" and not err:
             if res is None:
-                self.statusBar().showMessage("ID 조회: 응답 없음", 5000)
+                self.statusBar().showMessage(tr("ID 조회: 응답 없음"), 5000)
             else:
-                self.statusBar().showMessage(f"ID 조회: 모터 ID = {res}", 5000)
+                self.statusBar().showMessage(tr("ID 조회: 모터 ID = {id}", id=res), 5000)
                 m = self.ctl.motor
                 if m is not None and res != m.motor_id:
-                    r = QMessageBox.question(self, "모터 ID", f"버스의 모터 ID 는 {res} 입니다. 대상 ID 를 {res} 로 바꿀까요?")
+                    r = QMessageBox.question(
+                        self, tr("모터 ID"), tr("버스의 모터 ID 는 {id} 입니다. 대상 ID 를 {id} 로 바꿀까요?", id=res)
+                    )
                     if r == QMessageBox.Yes:
                         self.conn.set_motor_id(res)
                         self._motor_id_edited(res)
@@ -194,8 +298,14 @@ class MainWindow(QMainWindow):
         self.diag.update_snapshot(s)
         c = s.comm
         self.sb.setText(
-            f"송신 {c.send_rate_hz:4.0f} Hz | RTT {c.rtt_avg_ms:4.2f} ms | 응답 {c.response_rate_recent * 100:5.1f}% | "
-            f"최대간격 {c.max_gap_ms:5.1f} ms | LOST {c.lost_count}"
+            tr(
+                "송신 {tx:4.0f} Hz | RTT {rtt:4.2f} ms | 응답 {resp:5.1f}% | 최대간격 {gap:5.1f} ms | LOST {lost}",
+                tx=c.send_rate_hz,
+                rtt=c.rtt_avg_ms,
+                resp=c.response_rate_recent * 100,
+                gap=c.max_gap_ms,
+                lost=c.lost_count,
+            )
         )
 
     # ------------------------------------------------------------ 창 크기
@@ -215,7 +325,8 @@ class MainWindow(QMainWindow):
             + self.statusBar().sizeHint().height()
             + 20  # 중앙 위젯/스크롤 영역 테두리 여백
         )
-        w = min(max(1400, left_w + 920), scr.width() - 20)
+        # 상단 바(연결 + 비상정지)가 눌려 겹치지 않는 폭 이상
+        w = min(max(1400, left_w + 920, self.toolbar.sizeHint().width() + 4), scr.width() - 20)
         h = min(need_h, scr.height() - self.TITLE_BAR)
         self.resize(w, h)
         x = scr.left() + (scr.width() - w) // 2
@@ -311,9 +422,13 @@ class MainWindow(QMainWindow):
         st.setValue("safety/hold_current", s.hold_current_a)
 
     def closeEvent(self, ev) -> None:
+        if self._replaced:  # 언어 변경으로 새 창에 자리를 넘김: 저장/종료 처리 없이 닫기만
+            self._plot_timer.stop()
+            ev.accept()
+            return
         m = self.ctl.motor
         if m is not None and m.mode != ControlMode.IDLE:
-            r = QMessageBox.question(self, "종료", "모터가 제어 중입니다. 정지(0 A) 후 종료할까요?")
+            r = QMessageBox.question(self, tr("종료"), tr("모터가 제어 중입니다. 정지(0 A) 후 종료할까요?"))
             if r != QMessageBox.Yes:
                 ev.ignore()
                 return

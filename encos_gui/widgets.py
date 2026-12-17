@@ -4,7 +4,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtWidgets import QDoubleSpinBox, QLabel, QSizePolicy, QSpinBox, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QSpinBox,
+    QTabWidget,
+    QWidget,
+)
 
 MONO = QFont("Consolas")
 MONO.setStyleHint(QFont.Monospace)
@@ -121,3 +133,34 @@ def ispin(lo: int, hi: int, val: int = 0, suffix: str = "") -> QSpinBox:
     s.setKeyboardTracking(False)
     s.setMinimumWidth(90)
     return s
+
+
+def copy_widget_state(src: QWidget, dst: QWidget) -> None:
+    """같은 코드로 만든 두 위젯(src → dst) 사이에 입력값을 복사 (언어를 바꿔 창을 다시 만들 때).
+
+    위젯 구조가 같다고 보고 종류별로 만든 순서대로 짝을 짓는다. 개수가 다르면 그 종류는 건너뛴다.
+    탭 → 콤보 → 체크 → 숫자 → 글자 순서로 복사한다 (탭/콤보가 바뀔 때 다른 칸을 초기화해도 마지막 값이 남도록).
+    """
+
+    def pairs(cls, pred=lambda w: True):
+        a = [w for w in src.findChildren(cls) if pred(w)]
+        b = [w for w in dst.findChildren(cls) if pred(w)]
+        return list(zip(a, b)) if len(a) == len(b) else []
+
+    for a, b in pairs(QTabWidget):
+        b.setCurrentIndex(a.currentIndex())
+    for a, b in pairs(QComboBox):
+        if a.count() == b.count():
+            b.setCurrentIndex(a.currentIndex())
+    for a, b in pairs(QAbstractButton, lambda w: w.isCheckable()):
+        b.setChecked(a.isChecked())
+    for a, b in pairs(QGroupBox, lambda w: w.isCheckable()):
+        b.setChecked(a.isChecked())
+    for cls in (QSpinBox, QDoubleSpinBox):
+        for a, b in pairs(cls):
+            b.setRange(a.minimum(), a.maximum())
+            b.setValue(a.value())
+    for a, b in pairs(
+        QLineEdit, lambda w: not w.isReadOnly() and not isinstance(w.parent(), (QAbstractSpinBox, QComboBox))
+    ):
+        b.setText(a.text())

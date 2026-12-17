@@ -28,6 +28,7 @@ import numpy as np
 from . import protocol as P
 from .bus import Bus, BusStats, boost_current_thread_priority
 from .framing import CanFrame
+from .i18n import N_, tr
 from .models import DEFAULT_MODEL, MotorModel, PVTLimits
 
 NAN = float("nan")
@@ -45,12 +46,13 @@ class Link(str, Enum):
     LOST = "lost"
 
 
+# 화면 표시용 이름 (N_: 쓰는 곳에서 tr() 로 번역)
 LINK_TEXT_KO = {
-    Link.DISCONNECTED: "연결 안 됨",
-    Link.PORT_ERROR: "시리얼 포트 오류 (재연결 중)",
-    Link.CONNECTING: "모터 응답 대기",
-    Link.ONLINE: "정상 통신",
-    Link.LOST: "모터 응답 끊김",
+    Link.DISCONNECTED: N_("연결 안 됨"),
+    Link.PORT_ERROR: N_("시리얼 포트 오류 (재연결 중)"),
+    Link.CONNECTING: N_("모터 응답 대기"),
+    Link.ONLINE: N_("정상 통신"),
+    Link.LOST: N_("모터 응답 끊김"),
 }
 
 
@@ -65,13 +67,13 @@ class ControlMode(str, Enum):
 
 
 MODE_TEXT_KO = {
-    ControlMode.IDLE: "비활성",
-    ControlMode.FORCE_POSITION: "힘-위치 혼합",
-    ControlMode.SERVO_POSITION: "서보 위치",
-    ControlMode.SERVO_SPEED: "서보 속도",
-    ControlMode.CURRENT: "전류",
-    ControlMode.TORQUE: "토크",
-    ControlMode.HOLD: "정지 유지(HOLD)",
+    ControlMode.IDLE: N_("비활성"),
+    ControlMode.FORCE_POSITION: N_("힘-위치 혼합"),
+    ControlMode.SERVO_POSITION: N_("서보 위치"),
+    ControlMode.SERVO_SPEED: N_("서보 속도"),
+    ControlMode.CURRENT: N_("전류"),
+    ControlMode.TORQUE: N_("토크"),
+    ControlMode.HOLD: N_("정지 유지(HOLD)"),
 }
 
 ACTIVE_MODES = {
@@ -141,18 +143,27 @@ def describe_setpoint(sp) -> str:
     if sp is None:
         return "-"
     if isinstance(sp, ForcePosition):
-        return (
-            f"KP={sp.kp:g} KD={sp.kd:g} 위치={math.degrees(sp.pos_rad):.2f}° "
-            f"속도={sp.vel_rad_s:g}rad/s 토크={sp.torque_nm:g}Nm"
+        return tr(
+            "KP={kp:g} KD={kd:g} 위치={pos:.2f}° 속도={vel:g}rad/s 토크={tq:g}Nm",
+            kp=sp.kp,
+            kd=sp.kd,
+            pos=math.degrees(sp.pos_rad),
+            vel=sp.vel_rad_s,
+            tq=sp.torque_nm,
         )
     if isinstance(sp, ServoPosition):
-        return f"위치={sp.pos_deg:g}° 속도={sp.speed_rpm:g}rpm 전류제한={sp.current_limit_a:g}A"
+        return tr(
+            "위치={pos:g}° 속도={spd:g}rpm 전류제한={cur:g}A",
+            pos=sp.pos_deg,
+            spd=sp.speed_rpm,
+            cur=sp.current_limit_a,
+        )
     if isinstance(sp, ServoSpeed):
-        return f"속도={sp.speed_rpm:g}rpm 전류제한={sp.current_limit_a:g}A"
+        return tr("속도={spd:g}rpm 전류제한={cur:g}A", spd=sp.speed_rpm, cur=sp.current_limit_a)
     if isinstance(sp, Current):
-        return f"전류={sp.current_a:g}A"
+        return tr("전류={cur:g}A", cur=sp.current_a)
     if isinstance(sp, Torque):
-        return f"토크={sp.torque_nm:g}Nm"
+        return tr("토크={tq:g}Nm", tq=sp.torque_nm)
     return repr(sp)
 
 
@@ -450,7 +461,7 @@ class Motor:
         with self._lock:
             self._motor_id = int(new_id)
             self._reset_link_state()
-        self.events.info(f"대상 모터 ID = {new_id}")
+        self.events.info(tr("대상 모터 ID = {id}", id=new_id))
 
     @property
     def mode(self) -> ControlMode:
@@ -507,15 +518,15 @@ class Motor:
     # --------------------------------------------------------------- control
     def _require_ready(self) -> None:
         if not self.bus.port_open:
-            raise MotorNotReady("시리얼 포트가 열려 있지 않습니다.")
+            raise MotorNotReady(tr("시리얼 포트가 열려 있지 않습니다."))
         if self._link != Link.ONLINE:
-            raise MotorNotReady(f"모터와 통신이 정상이 아닙니다 ({LINK_TEXT_KO[self._link]}).")
+            raise MotorNotReady(tr("모터와 통신이 정상이 아닙니다 ({link}).", link=tr(LINK_TEXT_KO[self._link])))
         if not self.running:
-            raise MotorNotReady("제어 루프가 실행 중이 아닙니다 (start() 필요).")
+            raise MotorNotReady(tr("제어 루프가 실행 중이 아닙니다 (start() 필요)."))
 
     def _require_idle(self) -> None:
         if self._mode != ControlMode.IDLE:
-            raise MotorNotReady("모터가 제어 중입니다. 먼저 정지(비활성)하세요.")
+            raise MotorNotReady(tr("모터가 제어 중입니다. 먼저 정지(비활성)하세요."))
 
     def enable(self, sp) -> None:
         """해당 목표값의 모드로 제어 시작 (또는 모드 전환)."""
@@ -534,7 +545,7 @@ class Motor:
                 self._wave_t0 = time.perf_counter()
                 self._cmd_cols = (NAN, NAN, NAN)  # 이전 모드의 목표값이 기록에 섞이지 않게
         if changed:
-            self.events.info(f"제어 시작 [{MODE_TEXT_KO[mode]}] {describe_setpoint(sp)}")
+            self.events.info(tr("제어 시작 [{mode}] {sp}", mode=tr(MODE_TEXT_KO[mode]), sp=describe_setpoint(sp)))
 
     def update(self, sp) -> None:
         """목표값 변경. 모드가 다르면 enable 과 동일."""
@@ -560,7 +571,7 @@ class Motor:
             self._last_ctrl_send_t = None
             self._cmd_cols = (NAN, NAN, NAN)
         if was != ControlMode.IDLE:
-            self.events.info("제어 해제 (0 A, 자유 상태)" + (f" — {reason}" if reason else ""))
+            self.events.info(tr("제어 해제 (0 A, 자유 상태)") + (f" — {reason}" if reason else ""))
 
     def estop(self, reason: str = "") -> None:
         """비상 정지: 서보 속도 0 rpm 유지 (매뉴얼 권장 제동 방식)."""
@@ -571,7 +582,7 @@ class Motor:
             self._free_sends = 0
             self._last_ctrl_send_t = None
             self._cmd_cols = (NAN, 0.0, NAN)  # HOLD = 속도 목표 0
-        self.events.warn("비상 정지 → 속도 0 유지(HOLD)" + (f" — {reason}" if reason else ""))
+        self.events.warn(tr("비상 정지 → 속도 0 유지(HOLD)") + (f" — {reason}" if reason else ""))
 
     def set_safety(self, s: SafetyLimits) -> SafetyLimits:
         self.safety = self._clamp_safety(s)
@@ -694,11 +705,11 @@ class Motor:
             return
         prev, self._error = self._error, code
         if code:
-            self.events.error(f"모터 오류 코드 {code}: {P.error_text(code)}")
+            self.events.error(tr("모터 오류 코드 {code}: {text}", code=code, text=P.error_text(code)))
             if self._mode in ACTIVE_MODES:
                 self._fault_pending = code
         elif prev:
-            self.events.info("모터 오류 해제")
+            self.events.info(tr("모터 오류 해제"))
 
     # --------------------------------------------------------------- loop
     def _loop(self) -> None:
@@ -710,7 +721,7 @@ class Motor:
             except Exception as e:  # 루프는 절대 죽지 않는다
                 self._loop_errors += 1
                 if self._loop_errors <= 10 or self._loop_errors % 1000 == 0:
-                    self.events.error(f"제어 루프 예외: {e!r}")
+                    self.events.error(tr("제어 루프 예외: {err}", err=repr(e)))
             period = 1.0 / max(1.0, float(self.rate_hz))
             next_t += period
             now = time.perf_counter()
@@ -744,9 +755,9 @@ class Motor:
             code, self._fault_pending = self._fault_pending, 0
             if self._mode in ACTIVE_MODES:
                 if self.fault_action == "hold":
-                    self.estop(f"모터 오류: {P.error_text(code)}")
+                    self.estop(tr("모터 오류: {text}", text=P.error_text(code)))
                 elif self.fault_action == "disable":
-                    self.disable(f"모터 오류: {P.error_text(code)}")
+                    self.disable(tr("모터 오류: {text}", text=P.error_text(code)))
 
         if self._free_sends > 0:
             self._free_sends -= 1
@@ -780,15 +791,22 @@ class Motor:
                     self._lost = False
                     self._last_lost_dur = now - self._lost_since
                     self.events.warn(
-                        f"모터 응답 복구 ({self._last_lost_dur:.2f}s 끊김). 제어는 자동 재개되지 않습니다."
+                        tr(
+                            "모터 응답 복구 ({dur:.2f}s 끊김). 제어는 자동 재개되지 않습니다.",
+                            dur=self._last_lost_dur,
+                        )
                     )
             elif silent > self.lost_timeout and self._consec_miss >= 3:
                 self._lost = True
                 self._lost_since = now
                 self._lost_count += 1
                 self.events.error(
-                    f"모터 응답 끊김: {silent * 1000:.0f} ms 동안 응답 없음 (연속 미응답 {self._consec_miss}회). "
-                    "PC 송신은 계속 중 → 모듈↔모터 CAN 구간(배선/종단저항/전원)을 의심"
+                    tr(
+                        "모터 응답 끊김: {ms:.0f} ms 동안 응답 없음 (연속 미응답 {n}회). "
+                        "PC 송신은 계속 중 → 모듈↔모터 CAN 구간(배선/종단저항/전원)을 의심",
+                        ms=silent * 1000,
+                        n=self._consec_miss,
+                    )
                 )
             link = Link.LOST if self._lost else Link.ONLINE
 
@@ -798,9 +816,9 @@ class Motor:
         self._link = link
         if link == Link.ONLINE and not self._ever_online:
             self._ever_online = True
-            self.events.info(f"모터 응답 확인 (ID {self._motor_id})")
+            self.events.info(tr("모터 응답 확인 (ID {id})", id=self._motor_id))
         if link in (Link.LOST, Link.PORT_ERROR) and self._mode != ControlMode.IDLE:
-            self.disable("통신 끊김으로 제어 해제. 복구 후 다시 시작하세요")
+            self.disable(tr("통신 끊김으로 제어 해제. 복구 후 다시 시작하세요"))
 
     def _poll(self, now: float) -> None:
         # 한 번도 응답이 없으면 주기적으로 0x7FF ID 조회 → 다른 ID 의 모터가 있는지 알려줌
@@ -813,8 +831,12 @@ class Motor:
                     self.detected_id = sr.motor_id
                     if sr.motor_id != self._motor_id:
                         self.events.warn(
-                            f"버스에서 모터 ID {sr.motor_id} 가 응답했습니다 (현재 설정 ID {self._motor_id}). "
-                            "모터 ID 를 맞추세요."
+                            tr(
+                                "버스에서 모터 ID {found} 가 응답했습니다 (현재 설정 ID {current}). "
+                                "모터 ID 를 맞추세요.",
+                                found=sr.motor_id,
+                                current=self._motor_id,
+                            )
                         )
             return
         code = self.POLL_CODES[self._poll_idx % len(self.POLL_CODES)]
@@ -861,7 +883,7 @@ class Motor:
         if pos is None:
             return
         if (s.pos_min_deg is not None and pos < s.pos_min_deg) or (s.pos_max_deg is not None and pos > s.pos_max_deg):
-            self.estop(f"소프트 위치 제한 초과 ({pos:.1f}°)")
+            self.estop(tr("소프트 위치 제한 초과 ({pos:.1f}°)", pos=pos))
 
     def _build_command(self, now: float):
         with self._lock:
@@ -1019,11 +1041,15 @@ class Motor:
             self.kt = kt
             self.limits_synced = len(missing) < len(codes)
         if missing:
-            self.events.warn(f"PVT 범위 일부 조회 실패 (코드 {missing}) → 해당 항목은 모델 기본값 사용")
+            self.events.warn(
+                tr("PVT 범위 일부 조회 실패 (코드 {missing}) → 해당 항목은 모델 기본값 사용", missing=missing)
+            )
         if diffs:
-            self.events.warn("모터 설정 범위가 모델 기본값과 다릅니다 (모터 값 사용): " + ", ".join(diffs))
+            self.events.warn(
+                tr("모터 설정 범위가 모델 기본값과 다릅니다 (모터 값 사용): {diffs}", diffs=", ".join(diffs))
+            )
         elif not missing:
-            self.events.info(f"PVT 범위·Kt 확인: {self.model.name} 기본값과 일치")
+            self.events.info(tr("PVT 범위·Kt 확인: {model} 기본값과 일치", model=self.model.name))
         return SyncResult(new, kt, diffs, missing)
 
     # -- 설정 (모드 0x06)
@@ -1032,11 +1058,11 @@ class Motor:
         res = self._run_job(lambda: self._config_now(code, payload, timeout))
         name = f"0x{code:02X}"
         if res is None:
-            self.events.error(f"설정 {name} 응답 없음 (실패 가능)")
+            self.events.error(tr("설정 {name} 응답 없음 (실패 가능)", name=name))
         elif isinstance(res, P.ConfigResult) and res.success:
-            self.events.info(f"설정 {name} 성공 {res.values if res.values else ''}")
+            self.events.info(tr("설정 {name} 성공 {values}", name=name, values=res.values if res.values else ""))
         else:
-            self.events.error(f"설정 {name} 실패")
+            self.events.error(tr("설정 {name} 실패", name=name))
         return res
 
     def _config_now(self, code: int, payload: bytes, timeout: float):
@@ -1058,7 +1084,7 @@ class Motor:
 
     def set_can_timeout(self, ms: int, allow_zero: bool = False):
         if ms <= 0 and not allow_zero:
-            raise ValueError("CAN 타임아웃 0(보호 해제)은 위험하여 허용하지 않습니다.")
+            raise ValueError(tr("CAN 타임아웃 0(보호 해제)은 위험하여 허용하지 않습니다."))
         return self.configure(P.ConfigCode.CAN_TIMEOUT, P.encode_set_can_timeout(int(ms)))
 
     def set_kt(self, kt: float):
@@ -1069,7 +1095,7 @@ class Motor:
 
     def set_pvt_range(self, code: int, vmin: float, vmax: float):
         if vmax <= vmin:
-            raise ValueError("max 는 min 보다 커야 합니다.")
+            raise ValueError(tr("max 는 min 보다 커야 합니다."))
         res = self.configure(code, P.encode_set_pvt_range(code, vmin, vmax))
         if isinstance(res, P.ConfigResult) and res.success:
             self.sync_limits()
@@ -1100,32 +1126,35 @@ class Motor:
         sr = self._run_job(lambda: self._system_now(P.encode_query_id(), timeout=0.2, post_delay=0.0))
         if sr is not None and sr.kind == "id_query":
             self.detected_id = sr.motor_id
-            self.events.info(f"ID 조회: 모터 ID = {sr.motor_id}")
+            self.events.info(tr("ID 조회: 모터 ID = {id}", id=sr.motor_id))
             return sr.motor_id
-        self.events.warn("ID 조회 실패 (응답 없음)" if sr is None else f"ID 조회 실패 ({sr.kind})")
+        self.events.warn(tr("ID 조회 실패 (응답 없음)") if sr is None else tr("ID 조회 실패 ({kind})", kind=sr.kind))
         return None
 
     def set_zero(self, offset_deg: float | None = None) -> bool:
         self._require_idle()
         spd = self._speed_rpm
         if spd is not None and abs(spd) > 2.0:
-            raise MotorNotReady(f"모터가 회전 중입니다 ({spd:.1f} rpm). 정지 후 영점을 설정하세요.")
+            raise MotorNotReady(tr("모터가 회전 중입니다 ({spd:.1f} rpm). 정지 후 영점을 설정하세요.", spd=spd))
         mid = self._motor_id
         sr = self._run_job(lambda: self._system_now(P.encode_set_zero(mid, offset_deg)))
         ok = sr is not None and sr.kind == "zero_ok"
         if ok:
             self.history.clear()
-            self.events.info("영점 설정 성공" + (f" (오프셋 {offset_deg}°)" if offset_deg else ""))
+            if offset_deg:
+                self.events.info(tr("영점 설정 성공 (오프셋 {offset}°)", offset=offset_deg))
+            else:
+                self.events.info(tr("영점 설정 성공"))
+        elif sr is None:
+            self.events.error(tr("영점 설정 실패 — 정지 상태/알람 여부 확인"))
         else:
-            self.events.error(
-                "영점 설정 실패" + ("" if sr is None else f" ({sr.kind})") + " — 정지 상태/알람 여부 확인"
-            )
+            self.events.error(tr("영점 설정 실패 ({kind}) — 정지 상태/알람 여부 확인", kind=sr.kind))
         return ok
 
     def set_id(self, new_id: int) -> bool:
         self._require_idle()
         if not 1 <= new_id <= 0x7FE:
-            raise ValueError("ID 범위는 1~0x7FE")
+            raise ValueError(tr("ID 범위는 1~0x7FE"))
         old = self._motor_id
         sr = self._run_job(lambda: self._system_now(P.encode_set_id(old, new_id)))
         ok = sr is not None and sr.kind == "set_id_ok" and sr.motor_id == new_id
@@ -1133,9 +1162,11 @@ class Motor:
             with self._lock:
                 self._motor_id = new_id
                 self._reset_link_state()
-            self.events.info(f"모터 ID 변경 성공: {old} → {new_id}")
+            self.events.info(tr("모터 ID 변경 성공: {old} → {new}", old=old, new=new_id))
+        elif sr is None:
+            self.events.error(tr("모터 ID 변경 실패 (응답 없음)"))
         else:
-            self.events.error(f"모터 ID 변경 실패 ({'응답 없음' if sr is None else sr.kind})")
+            self.events.error(tr("모터 ID 변경 실패 ({kind})", kind=sr.kind))
         return ok
 
     def reset_id(self) -> bool:
@@ -1146,9 +1177,9 @@ class Motor:
             with self._lock:
                 self._motor_id = 1
                 self._reset_link_state()
-            self.events.info("모터 ID 리셋 성공 → ID 1")
+            self.events.info(tr("모터 ID 리셋 성공 → ID 1"))
         else:
-            self.events.error("모터 ID 리셋 실패 (응답 없음)")
+            self.events.error(tr("모터 ID 리셋 실패 (응답 없음)"))
         return ok
 
     # -------------------------------------------------------------- snapshot

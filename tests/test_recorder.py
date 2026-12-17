@@ -46,7 +46,7 @@ def test_long_path_is_shortened(tmp_path):
     assert len(p) <= MAX_PATH_LEN
     base = os.path.basename(p)
     assert base.startswith("261217_1530_100Hz_t+pos_deg+")
-    assert re.search(r"\+외\d+\.csv$", base), base
+    assert re.search(r"\+\d+more\.csv$", base), base
 
 
 @pytest.fixture

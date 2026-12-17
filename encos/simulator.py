@@ -17,6 +17,7 @@ from collections import deque
 
 from . import protocol as P
 from .framing import FrameDecoder, encode_frame
+from .i18n import tr
 from .models import DEFAULT_MODEL, MotorModel, PVTLimits
 from .transport import Transport, TransportError
 
@@ -278,7 +279,7 @@ class SimTransport(Transport):
         self.motor = motor or SimMotor()
         self.latency_s = latency_s
         self.read_timeout = read_timeout
-        self.description = "SIM (가상 모듈/모터)"
+        self.description = tr("SIM (가상 모듈/모터)")
         self._open = False
         self._cond = threading.Condition()
         self._rx = bytearray()

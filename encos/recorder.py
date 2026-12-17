@@ -18,6 +18,7 @@ from typing import Iterable
 
 from .bus import Bus
 from .framing import CanFrame
+from .i18n import N_, tr
 from .motor import FEEDBACK_COLUMNS, MODE_CODE, ControlMode
 from .protocol import RPM_PER_RAD_S
 
@@ -85,44 +86,50 @@ class RecordField:
     """CSV 에 저장할 수 있는 데이터 한 종류."""
 
     name: str  # CSV 머리글이자 파일명에 들어가는 이름
-    label: str  # 화면 표시용 한국어 이름
+    label: str  # 화면 표시용 한국어 이름 (N_ 원문, title 에서 번역)
     unit: str
     src: str  # FEEDBACK_COLUMNS 의 열 이름, 또는 't' / 'fb_age_s'
     scale: float = 1.0
     kind: str = "float"  # float | int | time
-    help: str = ""
+    help: str = ""  # N_ 원문 (쓰는 곳에서 tr() 로 번역)
 
     @property
     def title(self) -> str:
+        """화면 표시용 이름 (현재 언어로 번역, 단위 포함)."""
         u = f" [{self.unit}]" if self.unit else ""
-        return f"{self.label}{u}"
+        return f"{tr(self.label)}{u}"
 
 
 RECORD_FIELDS: tuple[RecordField, ...] = (
-    RecordField("t", "시간 (기록 시작 = 0)", "s", "t", kind="time", help="실제 샘플링 시각"),
-    RecordField("pos_deg", "위치", "°", "position_deg"),
-    RecordField("pos_rad", "위치", "rad", "position_deg", math.pi / 180.0),
-    RecordField("spd_rpm", "속도", "rpm", "speed_rpm"),
-    RecordField("spd_rads", "속도", "rad/s", "speed_rpm", 1.0 / RPM_PER_RAD_S),
-    RecordField("cur_A", "상전류", "A", "current_a"),
-    RecordField("tq_Nm", "추정 토크 (전류 × Kt)", "Nm", "torque_est_nm"),
-    RecordField("sp_pos_deg", "목표 위치", "°", "sp_position_deg", help="해당 모드가 아니면 빈 칸"),
-    RecordField("sp_spd_rpm", "목표 속도", "rpm", "sp_speed_rpm", help="해당 모드가 아니면 빈 칸"),
-    RecordField("sp_cur_A", "목표 전류", "A", "sp_current_a", help="해당 모드가 아니면 빈 칸"),
-    RecordField("sp_tq_Nm", "목표 토크", "Nm", "sp_torque_nm", help="해당 모드가 아니면 빈 칸"),
-    RecordField("temp_motor_C", "모터 온도", "°C", "motor_temp_c"),
-    RecordField("temp_mos_C", "MOS 온도", "°C", "mos_temp_c"),
+    RecordField("t", N_("시간 (기록 시작 = 0)"), "s", "t", kind="time", help=N_("실제 샘플링 시각")),
+    RecordField("pos_deg", N_("위치"), "°", "position_deg"),
+    RecordField("pos_rad", N_("위치"), "rad", "position_deg", math.pi / 180.0),
+    RecordField("spd_rpm", N_("속도"), "rpm", "speed_rpm"),
+    RecordField("spd_rads", N_("속도"), "rad/s", "speed_rpm", 1.0 / RPM_PER_RAD_S),
+    RecordField("cur_A", N_("상전류"), "A", "current_a"),
+    RecordField("tq_Nm", N_("추정 토크 (전류 × Kt)"), "Nm", "torque_est_nm"),
+    RecordField("sp_pos_deg", N_("목표 위치"), "°", "sp_position_deg", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("sp_spd_rpm", N_("목표 속도"), "rpm", "sp_speed_rpm", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("sp_cur_A", N_("목표 전류"), "A", "sp_current_a", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("sp_tq_Nm", N_("목표 토크"), "Nm", "sp_torque_nm", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("temp_motor_C", N_("모터 온도"), "°C", "motor_temp_c"),
+    RecordField("temp_mos_C", N_("MOS 온도"), "°C", "mos_temp_c"),
     RecordField(
         "mode",
-        "제어 모드 번호",
+        N_("제어 모드 번호"),
         "",
         "mode",
         kind="int",
-        help="0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD)",
+        help=N_("0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD)"),
     ),
-    RecordField("err", "모터 오류 코드", "", "error", kind="int", help="0 정상, 1~7 매뉴얼 오류 코드"),
+    RecordField("err", N_("모터 오류 코드"), "", "error", kind="int", help=N_("0 정상, 1~7 매뉴얼 오류 코드")),
     RecordField(
-        "fb_age_ms", "피드백 경과 시간", "ms", "fb_age_s", 1000.0, help="그 행의 값이 몇 ms 전에 받은 피드백인지"
+        "fb_age_ms",
+        N_("피드백 경과 시간"),
+        "ms",
+        "fb_age_s",
+        1000.0,
+        help=N_("그 행의 값이 몇 ms 전에 받은 피드백인지"),
     ),
 )
 RECORD_FIELD_BY_NAME = {f.name: f for f in RECORD_FIELDS}
@@ -145,7 +152,7 @@ def record_filename(rate_hz: float, names: Iterable[str], when: datetime | None 
 def make_record_path(folder: str, rate_hz: float, names: Iterable[str], when: datetime | None = None) -> str:
     """저장 경로. 같은 이름의 파일이 있으면 덮어쓰지 않고 _2, _3 ... 을 붙인다.
 
-    경로가 너무 길면(Windows 260자 제한) 뒤쪽 이름을 줄이고 '+외N' 을 붙인다 (CSV 머리글에는 전부 있음).
+    경로가 너무 길면(Windows 260자 제한) 뒤쪽 이름을 줄이고 '+Nmore' 를 붙인다 (파일명은 언어와 무관하게 ASCII) (CSV 머리글에는 전부 있음).
     """
     names = list(names)
     when = when or datetime.now()
@@ -155,7 +162,7 @@ def make_record_path(folder: str, rate_hz: float, names: Iterable[str], when: da
     while len(os.path.join(folder, fname)) > MAX_PATH_LEN - 4 and len(shown) > 1:
         shown.pop()
         rest = len(names) - len(shown)
-        fname = record_filename(rate_hz, shown + [f"외{rest}"], when)
+        fname = record_filename(rate_hz, shown + [f"{rest}more"], when)
     path = os.path.join(folder, fname)
     stem, ext = os.path.splitext(path)
     k = 2
@@ -186,14 +193,16 @@ class CsvRecorder(_QueueWriter):
         names = list(fields)
         unknown = [n for n in names if n not in RECORD_FIELD_BY_NAME]
         if unknown:
-            raise ValueError(f"알 수 없는 기록 항목: {', '.join(unknown)}")
+            raise ValueError(tr("알 수 없는 기록 항목: {names}", names=", ".join(unknown)))
         if not names:
-            raise ValueError("기록할 데이터를 하나 이상 고르세요.")
+            raise ValueError(tr("기록할 데이터를 하나 이상 고르세요."))
         if len(set(names)) != len(names):
-            raise ValueError("같은 항목이 두 번 들어 있습니다.")
+            raise ValueError(tr("같은 항목이 두 번 들어 있습니다."))
         rate_hz = float(rate_hz)
         if not (0.0 < rate_hz <= MAX_RECORD_RATE_HZ):
-            raise ValueError(f"샘플링 주파수는 0 초과 {MAX_RECORD_RATE_HZ:g} Hz 이하여야 합니다.")
+            raise ValueError(
+                tr("샘플링 주파수는 0 초과 {max_hz:g} Hz 이하여야 합니다.", max_hz=MAX_RECORD_RATE_HZ)
+            )
         self.started_at = datetime.now()
         if path is None:
             path = make_record_path(folder, rate_hz, names, self.started_at)

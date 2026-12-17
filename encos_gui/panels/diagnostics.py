@@ -19,12 +19,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from encos.i18n import N_, tr
 from encos.motor import MotorSnapshot
 
 from ..controller import MotorController
 from ..widgets import MUTED, ValueLabel, dspin
 
-HELP = """<b>끊김 원인 구분 가이드</b>
+HELP = N_("""<b>끊김 원인 구분 가이드</b>
 <ul>
 <li><b>최대 명령 간격</b>이 작고(수 ms~수십 ms) <b>송신 주기</b>가 정상인데 <b>LOST</b> 가 발생하면
  → PC는 계속 보내고 있으므로 <b>USB-CAN 모듈↔모터 CAN 구간</b> 문제:
@@ -34,7 +35,7 @@ HELP = """<b>끊김 원인 구분 가이드</b>
 <li><b>체크섬 오류/재동기화 바이트</b>가 계속 증가하면 PC↔모듈 USB 시리얼 품질 문제 (케이블/허브).</li>
 <li><b>포트 오류/재연결</b>이 증가하면 USB 연결 자체가 끊기는 것 (전원 관리, 케이블).</li>
 </ul>
-문제 재현 시 <b>raw CAN 로그</b>를 켜 두면 모든 송수신 프레임이 시간과 함께 기록됩니다."""
+문제 재현 시 <b>raw CAN 로그</b>를 켜 두면 모든 송수신 프레임이 시간과 함께 기록됩니다.""")
 
 
 class DiagnosticsPanel(QScrollArea):
@@ -46,19 +47,19 @@ class DiagnosticsPanel(QScrollArea):
         self.setWidget(body)
         lay = QVBoxLayout(body)
 
-        gs = QGroupBox("모터 통신 통계 (제어 루프 기준)")
+        gs = QGroupBox(tr("모터 통신 통계 (제어 루프 기준)"))
         g = QGridLayout(gs)
         self.v = {}
         items = [
-            ("req", "요청 / 응답 / 미응답"),
-            ("rate", "최근 응답률 (1000회)"),
-            ("rtt", "RTT 평균 / 최대"),
-            ("gap", "최대 명령 간격 (제어 중)"),
-            ("send", "송신 주기"),
-            ("consec", "연속 미응답"),
-            ("lost", "LOST 횟수 / 마지막 지속"),
-            ("age", "마지막 수신 경과"),
-            ("qb", "조회 명령 접두 바이트"),
+            ("req", tr("요청 / 응답 / 미응답")),
+            ("rate", tr("최근 응답률 (1000회)")),
+            ("rtt", tr("RTT 평균 / 최대")),
+            ("gap", tr("최대 명령 간격 (제어 중)")),
+            ("send", tr("송신 주기")),
+            ("consec", tr("연속 미응답")),
+            ("lost", tr("LOST 횟수 / 마지막 지속")),
+            ("age", tr("마지막 수신 경과")),
+            ("qb", tr("조회 명령 접두 바이트")),
         ]
         for i, (k, label) in enumerate(items):
             g.addWidget(QLabel(label), i, 0)
@@ -66,15 +67,15 @@ class DiagnosticsPanel(QScrollArea):
             g.addWidget(self.v[k], i, 1)
         lay.addWidget(gs)
 
-        gb = QGroupBox("시리얼 (PC ↔ USB-CAN 모듈)")
+        gb = QGroupBox(tr("시리얼 (PC ↔ USB-CAN 모듈)"))
         gb_l = QGridLayout(gb)
         bitems = [
-            ("frames", "TX / RX 프레임"),
-            ("bytes", "TX / RX 바이트"),
-            ("cks", "체크섬 / 길이 오류"),
-            ("resync", "재동기화로 버린 바이트"),
-            ("port", "포트 오류 / 재연결"),
-            ("wto", "쓰기 타임아웃 / 송신 누락"),
+            ("frames", tr("TX / RX 프레임")),
+            ("bytes", tr("TX / RX 바이트")),
+            ("cks", tr("체크섬 / 길이 오류")),
+            ("resync", tr("재동기화로 버린 바이트")),
+            ("port", tr("포트 오류 / 재연결")),
+            ("wto", tr("쓰기 타임아웃 / 송신 누락")),
         ]
         for i, (k, label) in enumerate(bitems):
             gb_l.addWidget(QLabel(label), i, 0)
@@ -83,40 +84,42 @@ class DiagnosticsPanel(QScrollArea):
         lay.addWidget(gb)
 
         row = QHBoxLayout()
-        self.btn_reset = QPushButton("통계 초기화")
+        self.btn_reset = QPushButton(tr("통계 초기화"))
         self.btn_reset.clicked.connect(self._reset)
         row.addWidget(self.btn_reset)
         row.addStretch(1)
         lay.addLayout(row)
 
-        gl = QGroupBox("제어 루프 설정")
+        gl = QGroupBox(tr("제어 루프 설정"))
         fl = QFormLayout(gl)
         self.rate = dspin(20, 1000, ctl.rate_hz, 0, 10, "Hz")
         self.resp_to = dspin(2, 200, ctl.response_timeout * 1000, 0, 1, "ms")
         self.lost_to = dspin(50, 450, ctl.lost_timeout * 1000, 0, 10, "ms")
         self.fault = QComboBox()
-        self.fault.addItem("HOLD (속도 0 유지) — 권장", "hold")
-        self.fault.addItem("제어 해제 (0 A)", "disable")
-        self.fault.addItem("아무것도 안 함", "none")
-        fl.addRow("제어 주기", self.rate)
-        fl.addRow("응답 대기 타임아웃", self.resp_to)
-        fl.addRow("LOST 판정 (무응답 시간)", self.lost_to)
-        fl.addRow("모터 오류 시 동작", self.fault)
-        self.btn_apply = QPushButton("적용")
+        self.fault.addItem(tr("HOLD (속도 0 유지) — 권장"), "hold")
+        self.fault.addItem(tr("제어 해제 (0 A)"), "disable")
+        self.fault.addItem(tr("아무것도 안 함"), "none")
+        fl.addRow(tr("제어 주기"), self.rate)
+        fl.addRow(tr("응답 대기 타임아웃"), self.resp_to)
+        fl.addRow(tr("LOST 판정 (무응답 시간)"), self.lost_to)
+        fl.addRow(tr("모터 오류 시 동작"), self.fault)
+        self.btn_apply = QPushButton(tr("적용"))
         self.btn_apply.clicked.connect(self._apply)
         fl.addRow("", self.btn_apply)
-        note = QLabel("LOST 판정은 모터 CAN 타임아웃(500 ms)보다 짧아야 합니다. 시리얼 대역 때문에 실제 주기는 RTT 에 의해 제한됩니다.")
+        note = QLabel(
+            tr("LOST 판정은 모터 CAN 타임아웃(500 ms)보다 짧아야 합니다. 시리얼 대역 때문에 실제 주기는 RTT 에 의해 제한됩니다.")
+        )
         note.setWordWrap(True)
         note.setStyleSheet(f"color:{MUTED}")
         fl.addRow(note)
         lay.addWidget(gl)
 
-        gr = QGroupBox("raw CAN 로그 (CSV 데이터 기록은 '데이터 기록' 탭)")
+        gr = QGroupBox(tr("raw CAN 로그 (CSV 데이터 기록은 '데이터 기록' 탭)"))
         rl = QGridLayout(gr)
-        self.btn_raw = QPushButton("raw CAN 로그 시작")
+        self.btn_raw = QPushButton(tr("raw CAN 로그 시작"))
         self.btn_raw.clicked.connect(self._toggle_raw)
         self.lbl_raw = QLabel("-")
-        self.btn_folder = QPushButton("logs 폴더 열기")
+        self.btn_folder = QPushButton(tr("logs 폴더 열기"))
         self.btn_folder.clicked.connect(self._open_folder)
         rl.addWidget(self.btn_raw, 0, 0)
         rl.addWidget(self.lbl_raw, 0, 1)
@@ -124,14 +127,14 @@ class DiagnosticsPanel(QScrollArea):
         rl.setColumnStretch(1, 1)
         lay.addWidget(gr)
 
-        help_ = QLabel(HELP)
+        help_ = QLabel(tr(HELP))
         help_.setWordWrap(True)
         help_.setStyleSheet("QLabel{background:#fffde7;color:#212121;border:1px solid #fbc02d;padding:8px}")
         lay.addWidget(help_)
         lay.addStretch(1)
 
         ctl.recordingChanged.connect(self._rec_changed)
-        ctl.connectedChanged.connect(lambda _c: self._rec_changed())
+        ctl.connectedChanged.connect(self._on_connected_changed)
         self._rec_changed()
 
     # ----------------------------------------------------------------
@@ -144,8 +147,13 @@ class DiagnosticsPanel(QScrollArea):
             self.rate.value(), self.resp_to.value() / 1000.0, self.lost_to.value() / 1000.0, self.fault.currentData()
         )
         self.ctl.events.info(
-            f"루프 설정: {self.rate.value():.0f} Hz, 응답 대기 {self.resp_to.value():.0f} ms, "
-            f"LOST {self.lost_to.value():.0f} ms, 오류 시 {self.fault.currentText()}"
+            tr(
+                "루프 설정: {rate:.0f} Hz, 응답 대기 {resp:.0f} ms, LOST {lost:.0f} ms, 오류 시 {fault}",
+                rate=self.rate.value(),
+                resp=self.resp_to.value(),
+                lost=self.lost_to.value(),
+                fault=self.fault.currentText(),
+            )
         )
 
     def _toggle_raw(self) -> None:
@@ -158,10 +166,13 @@ class DiagnosticsPanel(QScrollArea):
         os.makedirs("logs", exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath("logs")))
 
+    def _on_connected_changed(self, _on: bool) -> None:
+        self._rec_changed()
+
     def _rec_changed(self) -> None:
         self.btn_raw.setEnabled(self.ctl.connected)
         r = self.ctl.raw
-        self.btn_raw.setText("raw CAN 로그 정지" if r else "raw CAN 로그 시작")
+        self.btn_raw.setText(tr("raw CAN 로그 정지") if r else tr("raw CAN 로그 시작"))
         self.lbl_raw.setText(r.path if r else "-")
 
     def update_snapshot(self, s: MotorSnapshot) -> None:

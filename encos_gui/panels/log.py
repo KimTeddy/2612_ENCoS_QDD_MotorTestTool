@@ -7,6 +7,8 @@ import time
 
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
+from encos.i18n import tr
+
 from ..widgets import MUTED
 
 # INFO 는 테마 기본 글자색(밝은/어두운 테마 모두 대응), 경고/오류만 색 지정
@@ -20,14 +22,14 @@ class LogPanel(QWidget):
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(2)
         row = QHBoxLayout()
-        title = QLabel("이벤트 로그")
+        title = QLabel(tr("이벤트 로그"))
         title.setStyleSheet("font-weight:bold")
         row.addWidget(title)
         row.addStretch(1)
-        self.autoscroll = QCheckBox("자동 스크롤")
+        self.autoscroll = QCheckBox(tr("자동 스크롤"))
         self.autoscroll.setChecked(True)
         row.addWidget(self.autoscroll)
-        btn = QPushButton("지우기")
+        btn = QPushButton(tr("지우기"))
         row.addWidget(btn)
         lay.addLayout(row)
         self.text = QPlainTextEdit()

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from encos.i18n import tr
 from encos.motor import (
     ControlMode,
     Current,
@@ -83,11 +84,11 @@ class ServoPosTab(_Tab):
 
     def __init__(self):
         super().__init__()
-        self.btn_here = QPushButton("현재 위치로")
-        self.pos = self._add("목표 위치", dspin(-36000, 36000, 0.0, 2, 5.0, "°"), self.btn_here)
-        self.spd = self._add("이동 속도", dspin(0, 30, 10.0, 1, 1.0, "rpm"))
-        self.cur = self._add("전류 제한", dspin(0, 10, 5.0, 1, 0.5, "A"))
-        self._note("±180° 초과 목표는 다회전 이동 (전원 재투입 시 회전수 초기화)")
+        self.btn_here = QPushButton(tr("현재 위치로"))
+        self.pos = self._add(tr("목표 위치"), dspin(-36000, 36000, 0.0, 2, 5.0, "°"), self.btn_here)
+        self.spd = self._add(tr("이동 속도"), dspin(0, 30, 10.0, 1, 1.0, "rpm"))
+        self.cur = self._add(tr("전류 제한"), dspin(0, 10, 5.0, 1, 0.5, "A"))
+        self._note(tr("±180° 초과 목표는 다회전 이동 (전원 재투입 시 회전수 초기화)"))
 
     def setpoint(self):
         return ServoPosition(self.pos.value(), self.spd.value(), self.cur.value())
@@ -103,9 +104,9 @@ class ServoSpdTab(_Tab):
 
     def __init__(self):
         super().__init__()
-        self.spd = self._add("목표 속도", dspin(-30, 30, 0.0, 1, 1.0, "rpm"))
-        self.cur = self._add("전류 제한", dspin(0, 10, 5.0, 1, 0.5, "A"))
-        self._note("출력축 속도 (+/− 방향)")
+        self.spd = self._add(tr("목표 속도"), dspin(-30, 30, 0.0, 1, 1.0, "rpm"))
+        self.cur = self._add(tr("전류 제한"), dspin(0, 10, 5.0, 1, 0.5, "A"))
+        self._note(tr("출력축 속도 (+/− 방향)"))
 
     def setpoint(self):
         return ServoSpeed(self.spd.value(), self.cur.value())
@@ -121,8 +122,8 @@ class CurrentTab(_Tab):
 
     def __init__(self):
         super().__init__()
-        self.cur = self._add("목표 전류", dspin(-10, 10, 0.0, 2, 0.1, "A"))
-        self._note("⚠ 무부하에서는 최고 속도까지 가속합니다")
+        self.cur = self._add(tr("목표 전류"), dspin(-10, 10, 0.0, 2, 0.1, "A"))
+        self._note(tr("⚠ 무부하에서는 최고 속도까지 가속합니다"))
 
     def setpoint(self):
         return Current(self.cur.value())
@@ -137,8 +138,8 @@ class TorqueTab(_Tab):
 
     def __init__(self):
         super().__init__()
-        self.tq = self._add("목표 토크", dspin(-20, 20, 0.0, 2, 0.5, "Nm"))
-        self._note("⚠ 무부하에서는 최고 속도까지 가속합니다")
+        self.tq = self._add(tr("목표 토크"), dspin(-20, 20, 0.0, 2, 0.5, "Nm"))
+        self._note(tr("⚠ 무부하에서는 최고 속도까지 가속합니다"))
 
     def setpoint(self):
         return Torque(self.tq.value())
@@ -155,11 +156,11 @@ class FphTab(_Tab):
         super().__init__()
         self.kp = self._add("KP", dspin(0, 500, 15.0, 2, 1.0))
         self.kd = self._add("KD", dspin(0, 50, 0.5, 3, 0.1))
-        self.btn_here = QPushButton("현재 위치로")
-        self.pos = self._add("목표 위치", dspin(-716, 716, 0.0, 2, 5.0, "°"), self.btn_here)
-        self.vel = self._add("목표 속도", dspin(-3, 3, 0.0, 3, 0.1, "rad/s"))
-        self.tff = self._add("전향 토크", dspin(-20, 20, 0.0, 2, 0.5, "Nm"))
-        self._note("τ = KP·Δ위치 + KD·Δ속도 + 전향토크  (무부하 참고: KP 15, KD 0.5)")
+        self.btn_here = QPushButton(tr("현재 위치로"))
+        self.pos = self._add(tr("목표 위치"), dspin(-716, 716, 0.0, 2, 5.0, "°"), self.btn_here)
+        self.vel = self._add(tr("목표 속도"), dspin(-3, 3, 0.0, 3, 0.1, "rad/s"))
+        self.tff = self._add(tr("전향 토크"), dspin(-20, 20, 0.0, 2, 0.5, "Nm"))
+        self._note(tr("τ = KP·Δ위치 + KD·Δ속도 + 전향토크  (무부하 참고: KP 15, KD 0.5)"))
 
     def setpoint(self):
         return ForcePosition(
@@ -177,7 +178,7 @@ class FphTab(_Tab):
 
 class ControlPanel(QGroupBox):
     def __init__(self, ctl: MotorController, parent=None):
-        super().__init__("제어", parent)
+        super().__init__(tr("제어"), parent)
         self.ctl = ctl
         self._last_pos: float | None = None
         lay = QVBoxLayout(self)
@@ -189,11 +190,11 @@ class ControlPanel(QGroupBox):
         self.t_tq = TorqueTab()
         self.t_fph = FphTab()
         for t, name in (
-            (self.t_pos, "서보 위치"),
-            (self.t_spd, "서보 속도"),
-            (self.t_cur, "전류"),
-            (self.t_tq, "토크"),
-            (self.t_fph, "힘-위치"),
+            (self.t_pos, tr("서보 위치")),
+            (self.t_spd, tr("서보 속도")),
+            (self.t_cur, tr("전류")),
+            (self.t_tq, tr("토크")),
+            (self.t_fph, tr("힘-위치")),
         ):
             self.tabs.addTab(t, name)
             t.changed.connect(self._on_value_changed)
@@ -203,21 +204,21 @@ class ControlPanel(QGroupBox):
         lay.addWidget(self.tabs)
 
         # 파형 발생기
-        self.wave = QGroupBox("파형 발생기 (주 목표값에 더함)")
+        self.wave = QGroupBox(tr("파형 발생기 (주 목표값에 더함)"))
         self.wave.setCheckable(True)
         self.wave.setChecked(False)
         wl = QHBoxLayout(self.wave)
         self.wave_kind = QComboBox()
-        self.wave_kind.addItem("사인", "sine")
-        self.wave_kind.addItem("사각", "square")
-        self.wave_kind.addItem("삼각", "triangle")
+        self.wave_kind.addItem(tr("사인"), "sine")
+        self.wave_kind.addItem(tr("사각"), "square")
+        self.wave_kind.addItem(tr("삼각"), "triangle")
         self.wave_amp = dspin(0, 10000, 10.0, 2, 1.0)
         self.wave_freq = dspin(0.01, 20, 0.5, 2, 0.1, "Hz")
-        wl.addWidget(QLabel("형태"))
+        wl.addWidget(QLabel(tr("형태")))
         wl.addWidget(self.wave_kind)
-        wl.addWidget(QLabel("진폭"))
+        wl.addWidget(QLabel(tr("진폭")))
         wl.addWidget(self.wave_amp)
-        wl.addWidget(QLabel("주파수"))
+        wl.addWidget(QLabel(tr("주파수")))
         wl.addWidget(self.wave_freq)
         for w in (self.wave_amp, self.wave_freq):
             w.valueChanged.connect(self._on_value_changed)
@@ -225,16 +226,16 @@ class ControlPanel(QGroupBox):
         self.wave.toggled.connect(self._on_value_changed)
         lay.addWidget(self.wave)
 
-        self.live = QCheckBox("값 변경 즉시 적용 (같은 모드로 제어 중일 때)")
+        self.live = QCheckBox(tr("값 변경 즉시 적용 (같은 모드로 제어 중일 때)"))
         lay.addWidget(self.live)
 
         bl = QGridLayout()
-        self.btn_start = QPushButton("▶ 시작 / 적용  (Ctrl+Enter)")
+        self.btn_start = QPushButton(tr("▶ 시작 / 적용  (Ctrl+Enter)"))
         self.btn_start.setStyleSheet("QPushButton{background:#2e7d32;color:white;font-weight:bold;padding:8px}"
                                      "QPushButton:disabled{background:#a5d6a7}")
-        self.btn_stop = QPushButton("■ 정지 (자유, 0 A)")
+        self.btn_stop = QPushButton(tr("■ 정지 (자유, 0 A)"))
         self.btn_stop.setStyleSheet("QPushButton{padding:8px;font-weight:bold}")
-        self.btn_estop = QPushButton("⛔ 비상정지 — 속도 0 유지  (Esc / Space)")
+        self.btn_estop = QPushButton(tr("⛔ 비상정지 — 속도 0 유지  (Esc / Space)"))
         self.btn_estop.setStyleSheet("QPushButton{background:#c62828;color:white;font-weight:bold;font-size:12pt;padding:7px}")
         self.btn_start.clicked.connect(self.start)
         self.btn_stop.clicked.connect(self.stop)
@@ -270,7 +271,7 @@ class ControlPanel(QGroupBox):
     def start(self) -> None:
         m = self.ctl.motor
         if m is None:
-            QMessageBox.information(self, "연결 필요", "먼저 모터에 연결하세요.")
+            QMessageBox.information(self, tr("연결 필요"), tr("먼저 모터에 연결하세요."))
             return
         tab = self.current_tab()
         sp = tab.setpoint()
@@ -279,9 +280,15 @@ class ControlPanel(QGroupBox):
             if diff > FPH_CONFIRM_DEG:
                 r = QMessageBox.question(
                     self,
-                    "힘-위치 모드 확인",
-                    f"현재 위치({self._last_pos:.1f}°)와 목표({math.degrees(sp.pos_rad):.1f}°) 차이가 "
-                    f"{diff:.1f}° 입니다.\nKP={sp.kp:g} 로 급격히 움직일 수 있습니다. 계속할까요?",
+                    tr("힘-위치 모드 확인"),
+                    tr(
+                        "현재 위치({cur:.1f}°)와 목표({target:.1f}°) 차이가 {diff:.1f}° 입니다.\n"
+                        "KP={kp:g} 로 급격히 움직일 수 있습니다. 계속할까요?",
+                        cur=self._last_pos,
+                        target=math.degrees(sp.pos_rad),
+                        diff=diff,
+                        kp=sp.kp,
+                    ),
                 )
                 if r != QMessageBox.Yes:
                     return
@@ -289,16 +296,16 @@ class ControlPanel(QGroupBox):
             m.enable(sp)
             m.set_waveform(self._waveform(tab))
         except MotorNotReady as e:
-            QMessageBox.warning(self, "시작 불가", str(e))
+            QMessageBox.warning(self, tr("시작 불가"), str(e))
 
     def stop(self) -> None:
         if self.ctl.motor is not None:
-            self.ctl.motor.disable("사용자 정지")
+            self.ctl.motor.disable(tr("사용자 정지"))
 
     def estop(self) -> None:
         m = self.ctl.motor
         if m is not None and m.bus.port_open:
-            m.estop("사용자 비상정지")
+            m.estop(tr("사용자 비상정지"))
 
     def _on_value_changed(self, *_):
         if not self.live.isChecked():
@@ -335,38 +342,40 @@ class SafetyPanel(QGroupBox):
     safetyApplied = Signal(object)  # SafetyLimits
 
     def __init__(self, ctl: MotorController, parent=None):
-        super().__init__("안전 제한 (소프트 리밋 — 모든 명령에 적용)", parent)
+        super().__init__(tr("안전 제한 (소프트 리밋 — 모든 명령에 적용)"), parent)
         self.ctl = ctl
         f = QGridLayout(self)
         self.max_cur = dspin(0, 220, 10.0, 1, 1.0, "A")
         self.max_tq = dspin(0, 320, 20.0, 1, 1.0, "Nm")
         self.max_spd = dspin(0, 135, 30.0, 1, 1.0, "rpm")
         self.hold_cur = dspin(0, 220, 20.0, 1, 1.0, "A")
-        self.pos_en = QCheckBox("위치 제한 사용")
+        self.pos_en = QCheckBox(tr("위치 제한 사용"))
         self.pos_min = dspin(-36000, 36000, -180.0, 1, 5.0, "°")
         self.pos_max = dspin(-36000, 36000, 180.0, 1, 5.0, "°")
-        f.addWidget(QLabel("최대 전류"), 0, 0)
+        f.addWidget(QLabel(tr("최대 전류")), 0, 0)
         f.addWidget(self.max_cur, 0, 1)
-        f.addWidget(QLabel("최대 토크"), 0, 2)
+        f.addWidget(QLabel(tr("최대 토크")), 0, 2)
         f.addWidget(self.max_tq, 0, 3)
-        f.addWidget(QLabel("최대 속도"), 1, 0)
+        f.addWidget(QLabel(tr("최대 속도")), 1, 0)
         f.addWidget(self.max_spd, 1, 1)
-        f.addWidget(QLabel("HOLD 전류 제한"), 1, 2)
+        f.addWidget(QLabel(tr("HOLD 전류 제한")), 1, 2)
         f.addWidget(self.hold_cur, 1, 3)
         f.addWidget(self.pos_en, 2, 0)
         f.addWidget(self.pos_min, 2, 1)
         f.addWidget(QLabel("~"), 2, 2, alignment=Qt.AlignCenter)
         f.addWidget(self.pos_max, 2, 3)
-        self.btn = QPushButton("적용")
+        self.btn = QPushButton(tr("적용"))
         self.btn.clicked.connect(self.apply)
         f.addWidget(self.btn, 3, 3)
-        note = QLabel("모델 한계 초과 값은 자동으로 잘림")
+        note = QLabel(tr("모델 한계 초과 값은 자동으로 잘림"))
         note.setStyleSheet(f"color:{MUTED}")
         f.addWidget(note, 3, 0, 1, 3)
         self.setToolTip(
-            "모든 명령에 적용되는 소프트 리밋입니다.\n"
-            "모델 절대 한계를 넘는 값은 자동으로 잘립니다.\n"
-            "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다."
+            tr(
+                "모든 명령에 적용되는 소프트 리밋입니다.\n"
+                "모델 절대 한계를 넘는 값은 자동으로 잘립니다.\n"
+                "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다."
+            )
         )
         self.load(ctl.safety)
 
@@ -396,8 +405,15 @@ class SafetyPanel(QGroupBox):
     def apply(self) -> None:
         s = self.ctl.apply_safety(self.current())
         self.load(s)
-        self.ctl.events.info(
-            f"안전 제한 적용: 전류 {s.max_current_a:g} A, 토크 {s.max_torque_nm:g} Nm, 속도 {s.max_speed_rpm:g} rpm"
-            + (f", 위치 {s.pos_min_deg:g}~{s.pos_max_deg:g}°" if s.pos_min_deg is not None else "")
-        )
+        kw = dict(cur=s.max_current_a, tq=s.max_torque_nm, spd=s.max_speed_rpm)
+        if s.pos_min_deg is not None:
+            msg = tr(
+                "안전 제한 적용: 전류 {cur:g} A, 토크 {tq:g} Nm, 속도 {spd:g} rpm, 위치 {lo:g}~{hi:g}°",
+                lo=s.pos_min_deg,
+                hi=s.pos_max_deg,
+                **kw,
+            )
+        else:
+            msg = tr("안전 제한 적용: 전류 {cur:g} A, 토크 {tq:g} Nm, 속도 {spd:g} rpm", **kw)
+        self.ctl.events.info(msg)
         self.safetyApplied.emit(s)

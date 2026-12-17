@@ -44,14 +44,18 @@ def main(argv=None) -> int:
     ap.add_argument("--id", type=int, help="모터 ID")
     ap.add_argument("--connect", action="store_true", help="시작 시 자동 연결")
     ap.add_argument("--quit-after", type=float, default=0.0, help="N 초 후 자동 종료 (동작 확인용)")
+    ap.add_argument("--lang", choices=["ko", "en"], help="화면 언어 (지정하지 않으면 마지막으로 고른 언어, 처음에는 한국어)")
     args = ap.parse_args(argv)
 
     os.chdir(_base_dir())
     log_path = _setup_logging()
     log = logging.getLogger("encos.gui")
 
+    from PySide6.QtCore import QSettings
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
+
+    from encos.i18n import set_language, tr
 
     from .controller import SIM_PORT, MotorController
     from .main_window import MainWindow
@@ -61,6 +65,8 @@ def main(argv=None) -> int:
     if sys.platform == "win32":
         app.setFont(QFont("Malgun Gothic", 9))
 
+    saved_lang = QSettings("ENCoS_motor_py", "MotorGUI").value("language", "ko")
+    set_language(args.lang or str(saved_lang))
     ctl = MotorController()
 
     # 처리되지 않은 예외는 로그로 남기고 프로그램은 계속 실행 (통신 스레드는 영향 없음)
@@ -71,7 +77,7 @@ def main(argv=None) -> int:
         text = "".join(traceback.format_exception(exc_type, exc, tb))
         log.error("처리되지 않은 예외:\n%s", text)
         try:
-            ctl.events.error(f"GUI 예외 (프로그램은 계속 동작): {exc!r} — 자세한 내용 {log_path}")
+            ctl.events.error(tr("GUI 예외 (프로그램은 계속 동작): {exc!r} — 자세한 내용 {path}", exc=exc, path=log_path))
         except Exception:
             pass
 
@@ -96,7 +102,8 @@ def main(argv=None) -> int:
         from PySide6.QtCore import QTimer
 
         win.persist_settings = False  # 시험 실행이 사용자 창 크기 설정을 덮어쓰지 않도록
-        QTimer.singleShot(int(args.quit_after * 1000), win.close)
+        # 언어를 바꾸면 창이 바뀌므로 그때의 창을 닫는다
+        QTimer.singleShot(int(args.quit_after * 1000), lambda: MainWindow.current and MainWindow.current.close())
     rc = app.exec()
     log.info("프로그램 종료 (rc=%s)", rc)
     ctl.shutdown()

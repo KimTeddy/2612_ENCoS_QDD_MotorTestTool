@@ -14,6 +14,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from encos.bus import Bus, EventLog
+from encos.i18n import tr
 from encos.models import MODELS
 from encos.motor import Link, Motor, MotorSnapshot, SafetyLimits
 from encos.recorder import DEFAULT_RECORD_FIELDS, CsvRecorder, RawFrameLogger
@@ -78,10 +79,10 @@ class MotorController(QObject):
                 bus = Bus(port=port, baudrate=baud, events=self.events)
             bus.open()
         except TransportError as e:
-            self.events.error(f"포트 열기 실패 ({port}): {e}")
+            self.events.error(tr("포트 열기 실패 ({port}): {e}", port=port, e=e))
             return False
         except Exception as e:
-            self.events.error(f"연결 실패: {e!r}")
+            self.events.error(tr("연결 실패: {e!r}", e=e))
             return False
         self.bus = bus
         self.motor = Motor(
@@ -111,12 +112,12 @@ class MotorController(QObject):
             try:
                 m.close(release=True)
             except Exception as e:
-                self.events.error(f"모터 종료 중 예외: {e!r}")
+                self.events.error(tr("모터 종료 중 예외: {e!r}", e=e))
         if b is not None:
             try:
                 b.close()
             except Exception as e:
-                self.events.error(f"포트 닫기 중 예외: {e!r}")
+                self.events.error(tr("포트 닫기 중 예외: {e!r}", e=e))
             self.connectedChanged.emit(False)
         self.sim_transport = None
 
@@ -183,16 +184,22 @@ class MotorController(QObject):
         if self.csv is not None:
             return self.csv.path
         if self.motor is None:
-            raise ValueError("모터에 연결한 뒤 기록할 수 있습니다.")
+            raise ValueError(tr("모터에 연결한 뒤 기록할 수 있습니다."))
         try:
             rec = CsvRecorder(self.motor, self.record_fields, self.record_rate_hz, self.record_dir or DEFAULT_RECORD_DIR)
             rec.start()
         except (OSError, ValueError) as e:
-            self.events.error(f"CSV 기록 시작 실패: {e}")
+            self.events.error(tr("CSV 기록 시작 실패: {e}", e=e))
             raise
         self.csv = rec
         self.events.info(
-            f"CSV 기록 시작 ({rec.rate_hz:g} Hz, {len(rec.fields)}개 열: {', '.join(rec.header)}): {rec.path}"
+            tr(
+                "CSV 기록 시작 ({rate:g} Hz, {n}개 열: {cols}): {path}",
+                rate=rec.rate_hz,
+                n=len(rec.fields),
+                cols=", ".join(rec.header),
+                path=rec.path,
+            )
         )
         self.recordingChanged.emit()
         return rec.path
@@ -203,11 +210,19 @@ class MotorController(QObject):
             rec.stop()
             extra = []
             if rec.skipped:
-                extra.append(f"지연으로 건너뛴 샘플 {rec.skipped}")
+                extra.append(tr("지연으로 건너뛴 샘플 {n}", n=rec.skipped))
             if rec.dropped:
-                extra.append(f"버퍼 초과로 버린 샘플 {rec.dropped}")
+                extra.append(tr("버퍼 초과로 버린 샘플 {n}", n=rec.dropped))
             note = f" — {', '.join(extra)}" if extra else ""
-            self.events.info(f"CSV 기록 종료: {rec.path} ({rec.written} 행, {rec.elapsed_s:.1f} s){note}")
+            self.events.info(
+                tr(
+                    "CSV 기록 종료: {path} ({n} 행, {sec:.1f} s){note}",
+                    path=rec.path,
+                    n=rec.written,
+                    sec=rec.elapsed_s,
+                    note=note,
+                )
+            )
             self.recordingChanged.emit()
 
     def start_raw(self) -> str | None:
@@ -215,7 +230,7 @@ class MotorController(QObject):
             return None
         self.raw = RawFrameLogger(self.bus)
         self.raw.start()
-        self.events.info(f"raw CAN 로그 시작: {self.raw.path}")
+        self.events.info(tr("raw CAN 로그 시작: {path}", path=self.raw.path))
         self.recordingChanged.emit()
         return self.raw.path
 
@@ -223,7 +238,7 @@ class MotorController(QObject):
         if self.raw is not None:
             r, self.raw = self.raw, None
             r.stop()
-            self.events.info(f"raw CAN 로그 종료: {r.path} ({r.written} 프레임)")
+            self.events.info(tr("raw CAN 로그 종료: {path} ({n} 프레임)", path=r.path, n=r.written))
             self.recordingChanged.emit()
 
     # ------------------------------------------------------------ 주기 갱신

@@ -81,6 +81,11 @@ run_cli.bat ports      시리얼 포트 목록
      - 전체 파라미터 조회, ID 변경/리셋, 영점 설정 (정지 상태에서만)
      - 고급 설정 (체크해서 잠금 해제): 가속도, CAN 타임아웃, PVT 범위, PID
    - **통신 진단**: 통계, 루프 설정, raw CAN 로그
+6. **화면 언어 / Language**: 오른쪽 위 🌐 에서 **한국어 / English** 를 고릅니다 (기본 한국어, 고른 언어는 다음 실행 때도 유지).
+   - 바꾸면 모터 연결을 유지한 채 창이 바로 그 언어로 바뀝니다 (창 크기, 입력값, 그래프 설정, 기록 중인 CSV 유지).
+   - 모터를 제어하는 중에는 바꿀 수 없습니다. [■ 정지] 후 바꾸세요.
+   - 이미 이벤트 로그에 찍힌 줄은 그때 언어로 남습니다. CLI 출력과 CSV 머리글은 언어와 관계없이 같습니다.
+   - 시작할 때 지정: `ENCoSMotor.exe --lang en` (또는 `run_gui.bat --lang en`)
 
 프로그램 로그는 `logs/` 폴더에 저장됩니다 (`encos_gui.log`, `raw_*.log`).
 
@@ -223,10 +228,16 @@ encos/            Qt 비의존 코어 라이브러리
   motor.py        제어 루프, 상태 머신, 조회/설정 API
   simulator.py    가상 모듈+모터 (장애 주입 가능)
   recorder.py     CSV 데이터 기록(고정 샘플링 주파수) / raw CAN 로그
-encos_gui/        PySide6 + pyqtgraph GUI
+  i18n.py         다국어: tr("한국어 원문") → 선택한 언어 (i18n_en.py = 라이브러리 메시지 영어)
+encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = 화면 영어 번역)
 tools/cli.py      명령줄 도구
+tools/i18n_check.py   번역 누락 검사
 tools/build_exe.bat, tools/encos.spec   exe 빌드
-tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 통합 테스트)
+tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 통합 테스트 + 영어 화면 검사)
 ```
 
 테스트: `.venv\Scripts\python -m pytest`
+
+화면 글을 새로 추가할 때는 `tr("한국어 원문")` 으로 감싸고 영어를 `encos_gui/i18n_en/*.py` (라이브러리 메시지는 `encos/i18n_en.py`) 에 넣습니다.
+모듈을 불러올 때 한 번 만들어지는 상수는 `N_("...")` 로 표시하고 화면에 쓰는 곳에서 `tr()` 합니다.
+`.venv\Scripts\python -m tools.i18n_check` 가 빠진 번역을 찾아 줍니다.

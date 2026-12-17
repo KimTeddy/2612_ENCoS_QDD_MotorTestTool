@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from encos.i18n import tr
 from encos.recorder import (
     DEFAULT_RECORD_FIELDS,
     MAX_RECORD_RATE_HZ,
@@ -63,7 +64,7 @@ class RecordPanel(QScrollArea):
         lay = QVBoxLayout(body)
 
         # ---- 기록할 데이터와 순서
-        g1 = QGroupBox("저장할 데이터와 순서")
+        g1 = QGroupBox(tr("저장할 데이터와 순서"))
         h = QHBoxLayout(g1)
         self.list = QListWidget()
         self.list.setDragDropMode(QAbstractItemView.InternalMove)
@@ -76,18 +77,18 @@ class RecordPanel(QScrollArea):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
             it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)  # 항목 위에 떨어뜨려 덮어쓰지 않게
             it.setCheckState(Qt.Unchecked)
-            it.setToolTip(f"{f.name}: {f.title}" + (f"\n{f.help}" if f.help else ""))
+            it.setToolTip(f"{f.name}: {f.title}" + (f"\n{tr(f.help)}" if f.help else ""))
             self.list.addItem(it)
         # 항목 전체가 스크롤 없이 보이도록
         self.list.setMinimumHeight(self.list.sizeHintForRow(0) * self.list.count() + 2 * self.list.frameWidth() + 4)
         h.addWidget(self.list, 1)
 
         btns = QVBoxLayout()
-        self.btn_up = QPushButton("▲ 위로")
-        self.btn_down = QPushButton("▼ 아래로")
-        self.btn_all = QPushButton("전체 선택")
-        self.btn_none = QPushButton("전체 해제")
-        self.btn_default = QPushButton("기본값")
+        self.btn_up = QPushButton(tr("▲ 위로"))
+        self.btn_down = QPushButton(tr("▼ 아래로"))
+        self.btn_all = QPushButton(tr("전체 선택"))
+        self.btn_none = QPushButton(tr("전체 해제"))
+        self.btn_default = QPushButton(tr("기본값"))
         self.btn_up.clicked.connect(lambda: self._move(-1))
         self.btn_down.clicked.connect(lambda: self._move(+1))
         self.btn_all.clicked.connect(lambda: self._check_all(True))
@@ -102,22 +103,24 @@ class RecordPanel(QScrollArea):
         h.addLayout(btns)
         lay.addWidget(g1)
         note = QLabel(
-            "체크한 항목이 위에서부터 번호 순서대로 CSV 의 열이 됩니다. "
-            "항목을 끌어서 놓거나 ▲▼ 로 순서를 바꾸세요. 괄호 안 이름이 CSV 머리글과 파일명에 쓰입니다."
+            tr(
+                "체크한 항목이 위에서부터 번호 순서대로 CSV 의 열이 됩니다. "
+                "항목을 끌어서 놓거나 ▲▼ 로 순서를 바꾸세요. 괄호 안 이름이 CSV 머리글과 파일명에 쓰입니다."
+            )
         )
         note.setWordWrap(True)
         note.setStyleSheet(f"color:{MUTED}")
         lay.addWidget(note)
 
         # ---- 샘플링 / 저장 위치
-        g2 = QGroupBox("샘플링 / 저장 위치")
+        g2 = QGroupBox(tr("샘플링 / 저장 위치"))
         fl = QFormLayout(g2)
         self.rate = ispin(1, int(MAX_RECORD_RATE_HZ), int(ctl.record_rate_hz), "Hz")
-        self.rate.setToolTip("이 주기마다 그 순간의 최신값을 한 행으로 저장합니다.")
+        self.rate.setToolTip(tr("이 주기마다 그 순간의 최신값을 한 행으로 저장합니다."))
         rrow = QHBoxLayout()
         rrow.addWidget(self.rate)
         rrow.addStretch(1)
-        fl.addRow("샘플링 주파수", rrow)
+        fl.addRow(tr("샘플링 주파수"), rrow)
         self.rate_note = QLabel("")
         self.rate_note.setWordWrap(True)
         self.rate_note.setStyleSheet(f"color:{MUTED}")
@@ -125,37 +128,37 @@ class RecordPanel(QScrollArea):
         drow = QHBoxLayout()
         self.dir_edit = QLineEdit()
         self.dir_edit.setReadOnly(True)
-        self.btn_dir = QPushButton("변경…")
+        self.btn_dir = QPushButton(tr("변경…"))
         self.btn_dir.clicked.connect(self._choose_dir)
-        self.btn_dir_default = QPushButton("기본 폴더")
-        self.btn_dir_default.setToolTip(f"실행 폴더 안의 {DEFAULT_RECORD_DIR}\\ 폴더")
+        self.btn_dir_default = QPushButton(tr("기본 폴더"))
+        self.btn_dir_default.setToolTip(tr("실행 폴더 안의 {name}\\ 폴더", name=DEFAULT_RECORD_DIR))
         self.btn_dir_default.clicked.connect(lambda: self.set_dir(DEFAULT_RECORD_DIR))
-        self.btn_open = QPushButton("열기")
+        self.btn_open = QPushButton(tr("열기"))
         self.btn_open.clicked.connect(self._open_dir)
         drow.addWidget(self.dir_edit, 1)
         drow.addWidget(self.btn_dir)
         drow.addWidget(self.btn_dir_default)
         drow.addWidget(self.btn_open)
-        fl.addRow("저장 폴더", drow)
+        fl.addRow(tr("저장 폴더"), drow)
         lay.addWidget(g2)
 
         # ---- 미리보기 + 기록
-        g3 = QGroupBox("기록")
+        g3 = QGroupBox(tr("기록"))
         gl = QGridLayout(g3)
-        gl.addWidget(QLabel("파일명"), 0, 0, Qt.AlignTop)
+        gl.addWidget(QLabel(tr("파일명")), 0, 0, Qt.AlignTop)
         self.preview = QLabel("")
         self.preview.setFont(MONO)
         self.preview.setWordWrap(True)
         self.preview.setTextInteractionFlags(Qt.TextSelectableByMouse)
         gl.addWidget(self.preview, 0, 1)
-        gl.addWidget(QLabel("열 순서"), 1, 0, Qt.AlignTop)
+        gl.addWidget(QLabel(tr("열 순서")), 1, 0, Qt.AlignTop)
         self.cols = QLabel("")
         self.cols.setFont(MONO)
         self.cols.setWordWrap(True)
         self.cols.setTextInteractionFlags(Qt.TextSelectableByMouse)
         gl.addWidget(self.cols, 1, 1)
         row = QHBoxLayout()
-        self.btn_rec = QPushButton("● 기록 시작")
+        self.btn_rec = QPushButton(tr("● 기록 시작"))
         self.btn_rec.clicked.connect(self.toggle)
         row.addWidget(self.btn_rec)
         self.status = QLabel("")
@@ -174,7 +177,7 @@ class RecordPanel(QScrollArea):
         self.list.currentRowChanged.connect(lambda _r: self._update_buttons())
         self.rate.valueChanged.connect(lambda _v: self._changed())
         ctl.recordingChanged.connect(self._rec_changed)
-        ctl.connectedChanged.connect(lambda _c: self._rec_changed())
+        ctl.connectedChanged.connect(self._on_connected_changed)
 
         self.set_dir(ctl.record_dir)
         self.set_fields(ctl.record_fields)
@@ -284,7 +287,7 @@ class RecordPanel(QScrollArea):
             return
         names = self.fields()
         if not names:
-            self.preview.setText("(저장할 데이터를 하나 이상 체크하세요)")
+            self.preview.setText(tr("(저장할 데이터를 하나 이상 체크하세요)"))
             self.cols.setText("-")
         else:
             self.preview.setText(record_filename(self.rate.value(), names))
@@ -294,10 +297,14 @@ class RecordPanel(QScrollArea):
     def _update_rate_note(self) -> None:
         hz = self.ctl.rate_hz
         self.rate_note.setText(
-            f"각 행은 그 순간의 최신값입니다. 피드백 갱신 속도 (제어 주기 {hz:.0f} Hz 기준): "
-            f"힘-위치 모드 약 {hz:.0f} Hz, 서보/전류/토크 모드 위치·속도 각각 약 {hz * 0.4:.0f} Hz, "
-            "비활성(정지) 상태 약 10 Hz. 샘플링 주파수가 이보다 높으면 같은 값이 반복됩니다 "
-            "(fb_age_ms 열로 값이 몇 ms 전 피드백인지 확인 가능)."
+            tr(
+                "각 행은 그 순간의 최신값입니다. 피드백 갱신 속도 (제어 주기 {hz:.0f} Hz 기준): "
+                "힘-위치 모드 약 {hz:.0f} Hz, 서보/전류/토크 모드 위치·속도 각각 약 {hz_servo:.0f} Hz, "
+                "비활성(정지) 상태 약 10 Hz. 샘플링 주파수가 이보다 높으면 같은 값이 반복됩니다 "
+                "(fb_age_ms 열로 값이 몇 ms 전 피드백인지 확인 가능).",
+                hz=hz,
+                hz_servo=hz * 0.4,
+            )
         )
 
     def showEvent(self, ev) -> None:
@@ -312,7 +319,7 @@ class RecordPanel(QScrollArea):
         self.dir_edit.setToolTip(os.path.abspath(d))
 
     def _choose_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "CSV 저장 폴더", os.path.abspath(self.ctl.record_dir))
+        d = QFileDialog.getExistingDirectory(self, tr("CSV 저장 폴더"), os.path.abspath(self.ctl.record_dir))
         if d:
             self.set_dir(d)
 
@@ -321,7 +328,7 @@ class RecordPanel(QScrollArea):
         try:
             os.makedirs(d, exist_ok=True)
         except OSError as e:
-            QMessageBox.warning(self, "폴더 열기", f"폴더를 만들 수 없습니다:\n{d}\n{e}")
+            QMessageBox.warning(self, tr("폴더 열기"), tr("폴더를 만들 수 없습니다:\n{d}\n{e}", d=d, e=e))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(d))
 
@@ -331,22 +338,27 @@ class RecordPanel(QScrollArea):
             self.ctl.stop_csv()
             return
         if not self.ctl.connected:
-            QMessageBox.information(self, "CSV 기록", "모터에 연결한 뒤 기록할 수 있습니다.")
+            QMessageBox.information(self, tr("CSV 기록"), tr("모터에 연결한 뒤 기록할 수 있습니다."))
             return
         self._changed()
         if not self.ctl.record_fields:
-            QMessageBox.information(self, "CSV 기록", "데이터 기록 탭에서 저장할 데이터를 하나 이상 체크하세요.")
+            QMessageBox.information(
+                self, tr("CSV 기록"), tr("데이터 기록 탭에서 저장할 데이터를 하나 이상 체크하세요.")
+            )
             return
         try:
             self.ctl.start_csv()
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "CSV 기록 시작 실패", str(e))
+            QMessageBox.warning(self, tr("CSV 기록 시작 실패"), str(e))
+
+    def _on_connected_changed(self, _on: bool) -> None:
+        self._rec_changed()
 
     def _rec_changed(self) -> None:
         rec = self.ctl.csv is not None
         for w in (self.list, self.btn_all, self.btn_none, self.btn_default, self.rate, self.btn_dir, self.btn_dir_default):
             w.setEnabled(not rec)
-        self.btn_rec.setText("■ 기록 정지" if rec else "● 기록 시작")
+        self.btn_rec.setText(tr("■ 기록 정지") if rec else tr("● 기록 시작"))
         self.btn_rec.setStyleSheet(rec_button_style(rec))
         if rec:
             self._timer.start()
@@ -359,11 +371,17 @@ class RecordPanel(QScrollArea):
     def _tick(self) -> None:
         c = self.ctl.csv
         if c is None:
-            self.status.setText("" if self.ctl.connected else "모터에 연결하면 기록할 수 있습니다.")
+            self.status.setText("" if self.ctl.connected else tr("모터에 연결하면 기록할 수 있습니다."))
             self.status.setStyleSheet(f"color:{MUTED}")
             return
-        txt = f"기록 중  {fmt_elapsed(c.elapsed_s)}  ·  {c.samples:,} 행"
         if c.skipped:
-            txt += f"  ·  지연으로 건너뜀 {c.skipped:,}"
+            txt = tr(
+                "기록 중  {t}  ·  {n:,} 행  ·  지연으로 건너뜀 {skipped:,}",
+                t=fmt_elapsed(c.elapsed_s),
+                n=c.samples,
+                skipped=c.skipped,
+            )
+        else:
+            txt = tr("기록 중  {t}  ·  {n:,} 행", t=fmt_elapsed(c.elapsed_s), n=c.samples)
         self.status.setText(txt)
         self.status.setStyleSheet("color:#c62828;font-weight:bold")
