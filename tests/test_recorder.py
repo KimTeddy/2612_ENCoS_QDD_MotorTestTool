@@ -73,11 +73,11 @@ def read_csv(path):
 
 def test_record_selected_columns_in_order(rig, tmp_path):
     m = rig
-    fields = ["spd_rpm", "t", "mode", "sp_pos_deg", "sp_spd_rpm", "fb_age_ms"]
+    fields = ["spd_rpm", "t", "mode", "pos_ref_deg", "spd_ref_rpm", "fb_age_ms"]
     m.enable(ServoSpeed(speed_rpm=20.0, current_limit_a=10.0))
     time.sleep(0.3)
     rec = CsvRecorder(m, fields, rate_hz=100, folder=str(tmp_path))
-    assert re.fullmatch(r"\d{6}_\d{4}_100Hz_spd_rpm\+t\+mode\+sp_pos_deg\+sp_spd_rpm\+fb_age_ms\.csv",
+    assert re.fullmatch(r"\d{6}_\d{4}_100Hz_spd_rpm\+t\+mode\+pos_ref_deg\+spd_ref_rpm\+fb_age_ms\.csv",
                         os.path.basename(rec.path))
     rec.start()
     time.sleep(1.0)
@@ -93,8 +93,8 @@ def test_record_selected_columns_in_order(rig, tmp_path):
     dts = sorted(b - a for a, b in zip(ts, ts[1:]))
     assert dts[len(dts) // 2] == pytest.approx(0.01, abs=0.002)  # 중앙값 = 1/100 s
     assert all(r[col["mode"]] == "3" for r in rows)  # 서보 속도
-    assert all(r[col["sp_pos_deg"]] == "" for r in rows)  # 해당 없는 목표값은 빈 칸
-    assert all(float(r[col["sp_spd_rpm"]]) == pytest.approx(20.0) for r in rows)
+    assert all(r[col["pos_ref_deg"]] == "" for r in rows)  # 해당 없는 목표값은 빈 칸
+    assert all(float(r[col["spd_ref_rpm"]]) == pytest.approx(20.0) for r in rows)
     assert float(rows[-1][col["spd_rpm"]]) == pytest.approx(20.0, abs=2.0)
     assert max(float(r[col["fb_age_ms"]]) for r in rows) < 100
 
@@ -120,3 +120,10 @@ def test_invalid_settings(rig, tmp_path):
         CsvRecorder(rig, ["t"], rate_hz=0, folder=str(tmp_path))
     with pytest.raises(ValueError):
         CsvRecorder(rig, ["t"], rate_hz=5000, folder=str(tmp_path))
+
+
+def test_old_sp_names_still_accepted(rig, tmp_path):
+    """예전 이름(sp_pos_deg 등)으로 지정해도 새 이름(pos_ref_deg 등)으로 기록된다."""
+    rec = CsvRecorder(rig, ["t", "sp_pos_deg", "sp_cur_A"], rate_hz=50, folder=str(tmp_path))
+    assert rec.header == ["t", "pos_ref_deg", "cur_ref_A"]
+    assert "_50Hz_t+pos_ref_deg+cur_ref_A" in rec.path

@@ -33,6 +33,7 @@ from encos.recorder import (
     MAX_RECORD_RATE_HZ,
     RECORD_FIELD_BY_NAME,
     RECORD_FIELDS,
+    normalize_field_names,
     record_filename,
 )
 
@@ -198,7 +199,7 @@ class RecordPanel(QScrollArea):
 
     def set_fields(self, names) -> None:
         """names 를 이 순서대로 체크해 맨 위에 놓고, 나머지는 기본 순서로 아래에 둔다."""
-        names = [n for n in names if n in RECORD_FIELD_BY_NAME]
+        names = [n for n in normalize_field_names(names) if n in RECORD_FIELD_BY_NAME]
         order = names + [f.name for f in RECORD_FIELDS if f.name not in names]
         with QSignalBlocker(self.list):
             taken = {}

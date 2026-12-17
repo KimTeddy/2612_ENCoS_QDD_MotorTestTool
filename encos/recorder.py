@@ -108,10 +108,10 @@ RECORD_FIELDS: tuple[RecordField, ...] = (
     RecordField("spd_rads", N_("속도"), "rad/s", "speed_rpm", 1.0 / RPM_PER_RAD_S),
     RecordField("cur_A", N_("상전류"), "A", "current_a"),
     RecordField("tq_Nm", N_("추정 토크 (전류 × Kt)"), "Nm", "torque_est_nm"),
-    RecordField("sp_pos_deg", N_("목표 위치"), "°", "sp_position_deg", help=N_("해당 모드가 아니면 빈 칸")),
-    RecordField("sp_spd_rpm", N_("목표 속도"), "rpm", "sp_speed_rpm", help=N_("해당 모드가 아니면 빈 칸")),
-    RecordField("sp_cur_A", N_("목표 전류"), "A", "sp_current_a", help=N_("해당 모드가 아니면 빈 칸")),
-    RecordField("sp_tq_Nm", N_("목표 토크"), "Nm", "sp_torque_nm", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("pos_ref_deg", N_("목표 위치"), "°", "sp_position_deg", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("spd_ref_rpm", N_("목표 속도"), "rpm", "sp_speed_rpm", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("cur_ref_A", N_("목표 전류"), "A", "sp_current_a", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("tq_ref_Nm", N_("목표 토크"), "Nm", "sp_torque_nm", help=N_("해당 모드가 아니면 빈 칸")),
     RecordField("temp_motor_C", N_("모터 온도"), "°C", "motor_temp_c"),
     RecordField("temp_mos_C", N_("MOS 온도"), "°C", "mos_temp_c"),
     RecordField(
@@ -133,7 +133,19 @@ RECORD_FIELDS: tuple[RecordField, ...] = (
     ),
 )
 RECORD_FIELD_BY_NAME = {f.name: f for f in RECORD_FIELDS}
-DEFAULT_RECORD_FIELDS = ("t", "pos_deg", "spd_rpm", "cur_A", "sp_pos_deg", "sp_spd_rpm", "sp_cur_A")
+DEFAULT_RECORD_FIELDS = ("t", "pos_deg", "spd_rpm", "cur_A", "pos_ref_deg", "spd_ref_rpm", "cur_ref_A")
+# 예전 이름 (목표값 = setpoint 를 sp_ 로 표기하던 것) → 지금 이름. 저장된 설정/CLI 명령도 그대로 동작하도록.
+RECORD_FIELD_ALIASES = {
+    "sp_pos_deg": "pos_ref_deg",
+    "sp_spd_rpm": "spd_ref_rpm",
+    "sp_cur_A": "cur_ref_A",
+    "sp_tq_Nm": "tq_ref_Nm",
+}
+
+
+def normalize_field_names(names: Iterable[str]) -> list[str]:
+    """예전 이름을 지금 이름으로 바꾼다 (모르는 이름은 그대로 둠)."""
+    return [RECORD_FIELD_ALIASES.get(n.strip(), n.strip()) for n in names]
 MAX_RECORD_RATE_HZ = 1000.0
 # Windows 기본 경로 길이 제한(260자) 안쪽으로
 MAX_PATH_LEN = 240
@@ -190,7 +202,7 @@ class CsvRecorder(_QueueWriter):
         folder: str = "data",
         path: str | None = None,
     ):
-        names = list(fields)
+        names = normalize_field_names(fields)
         unknown = [n for n in names if n not in RECORD_FIELD_BY_NAME]
         if unknown:
             raise ValueError(tr("알 수 없는 기록 항목: {names}", names=", ".join(unknown)))

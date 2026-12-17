@@ -109,7 +109,7 @@ run_cli.bat ports      시리얼 포트 목록
 | `spd_rpm` / `spd_rads` | 속도 | rpm / rad/s |
 | `cur_A` | 상전류 | A |
 | `tq_Nm` | 추정 토크 (전류 × Kt) | Nm |
-| `sp_pos_deg`, `sp_spd_rpm`, `sp_cur_A`, `sp_tq_Nm` | 목표 위치/속도/전류/토크 (해당 모드일 때만) | °, rpm, A, Nm |
+| `pos_ref_deg`, `spd_ref_rpm`, `cur_ref_A`, `tq_ref_Nm` | 목표(ref) 위치/속도/전류/토크 (해당 모드일 때만) | °, rpm, A, Nm |
 | `temp_motor_C`, `temp_mos_C` | 모터 / MOS 온도 | °C |
 | `mode` | 제어 모드 번호: 0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD) | |
 | `err` | 모터 오류 코드 (0 정상) | |
@@ -161,7 +161,7 @@ run_cli.bat --port COM5 --id 1 query                    PVT 범위 + 전체 파�
 run_cli.bat --port COM5 --id 1 monitor                  상태 모니터 (모터 상태 변경 없음)
 run_cli.bat --port COM5 --id 1 run --mode speed --value 10 --current-limit 5 --duration 5
 run_cli.bat --port COM5 --id 1 run --mode speed --value 0 --duration 1800 --report 10 --raw-log   (30분 안정성 시험)
-run_cli.bat --port COM5 --id 1 run --mode position --value 30 --duration 5 --csv --csv-rate 200 --csv-fields t,pos_deg,sp_pos_deg,cur_A
+run_cli.bat --port COM5 --id 1 run --mode position --value 30 --duration 5 --csv --csv-rate 200 --csv-fields t,pos_deg,pos_ref_deg,cur_A
 ```
 - `--csv`: 데이터 기록 탭과 같은 CSV 기록. `--csv-rate` 샘플링 주파수(기본 100), `--csv-fields` 열과 순서, `--csv-dir` 저장 폴더(기본 `data`)
 - `run` 의 모드: `position`(deg) / `speed`(rpm) / `current`(A) / `torque`(Nm) / `fph`(deg, `--kp --kd --tff`)
