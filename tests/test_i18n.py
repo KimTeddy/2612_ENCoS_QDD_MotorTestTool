@@ -162,3 +162,44 @@ def test_english_gui_has_no_korean(qapp, tmp_path, monkeypatch):
             win.close()
         ctl.shutdown()
         _pump(qapp, 0.2)
+
+
+def test_language_box_locked_while_controlling(qapp, tmp_path, monkeypatch):
+    """모터 제어 중(HOLD 포함)에는 언어 선택 칸이 비활성화되고, 정지/연결 해제하면 다시 켜진다."""
+    from PySide6.QtCore import QSettings
+
+    import encos_gui.main_window as mw
+    from encos_gui.controller import SIM_PORT, MotorController
+
+    monkeypatch.setattr(mw, "QSettings", lambda *a: QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat))
+    ctl = MotorController()
+    win = mw.MainWindow(ctl)
+    win.persist_settings = False
+    try:
+        win.show()
+        assert win.lang.isEnabled()
+        win.conn.select_port(SIM_PORT)
+        win.conn._toggle()
+        _pump(qapp, 1.0)
+        assert win.lang.isEnabled(), "연결만 된 상태(비활성)에서는 바꿀 수 있어야 함"
+        c = win.control
+        c.tabs.setCurrentWidget(c.t_spd)
+        c.start()
+        _pump(qapp, 0.3)
+        assert not win.lang.isEnabled(), "제어 중에는 비활성화"
+        c.estop()
+        _pump(qapp, 0.3)
+        assert not win.lang.isEnabled(), "비상정지(HOLD) 중에도 비활성화"
+        c.stop()
+        _pump(qapp, 0.3)
+        assert win.lang.isEnabled(), "정지하면 다시 활성화"
+        c.start()
+        _pump(qapp, 0.3)
+        assert not win.lang.isEnabled()
+        ctl.disconnect_motor()  # 제어 중 연결 해제 → 스냅샷이 끊겨도 다시 켜져야 함
+        _pump(qapp, 0.3)
+        assert win.lang.isEnabled(), "연결을 끊으면 다시 활성화"
+    finally:
+        win.close()
+        ctl.shutdown()
+        _pump(qapp, 0.2)

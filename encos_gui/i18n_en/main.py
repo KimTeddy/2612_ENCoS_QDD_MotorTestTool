@@ -8,6 +8,9 @@ EN: dict[str, str] = {
         "The language cannot be changed while the motor is being controlled. Stop it (0 A) and try again."
     ),
     "화면 언어: {name}": "Display language: {name}",
+    "모터 제어 중에는 언어를 바꿀 수 없습니다. 정지 후 바꾸세요.": (
+        "The language can't be changed while the motor is under control. Stop it first."
+    ),
     # main_window.py
     "연결": "Connect",
     "⛔ 비상정지 (Esc)": "⛔ E-STOP (Esc)",

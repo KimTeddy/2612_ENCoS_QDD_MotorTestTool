@@ -59,6 +59,8 @@ class MainWindow(QMainWindow):
         self.lang.currentIndexChanged.connect(self._language_selected)
         lang_icon = QLabel("🌐")
         lang_icon.setToolTip(self.lang.toolTip())
+        self._lang_icon = lang_icon
+        self._lang_locked = False  # 모터 제어 중에는 언어 선택 칸을 비활성화
         self.btn_estop_top = QPushButton(tr("⛔ 비상정지 (Esc)"))
         self.btn_estop_top.setToolTip(tr("서보 속도 0 rpm 유지 (HOLD). 단축키 Esc / Space"))
         self.btn_estop_top.setStyleSheet(
@@ -139,6 +141,7 @@ class MainWindow(QMainWindow):
         self.conn.queryIdRequested.connect(self._query_id)
         self.conn.motorIdEdited.connect(self._motor_id_edited)
         ctl.connectedChanged.connect(self.conn.set_connected)
+        ctl.connectedChanged.connect(self._on_connected_changed)
         ctl.snapshot.connect(self._on_snapshot)
         ctl.eventsArrived.connect(self.log.add_events)
         ctl.jobDone.connect(self._job_done)
@@ -176,7 +179,8 @@ class MainWindow(QMainWindow):
             return
         m = self.ctl.motor
         if m is not None and m.mode != ControlMode.IDLE:
-            # 창을 다시 만들면 제어 탭의 입력값이 바뀔 수 있으므로 제어 중에는 막는다
+            # 제어 중에는 선택 칸이 비활성화되지만, 목록을 연 채로 제어가 시작된 경우를 위한 마지막 방어.
+            # (창을 다시 만들며 입력값을 옮길 때 '값 변경 즉시 적용' 으로 중간 값이 모터에 나갈 수 있음)
             QMessageBox.information(
                 self,
                 tr("언어 변경"),
@@ -191,6 +195,20 @@ class MainWindow(QMainWindow):
             self.settings.setValue("language", lang)
         # 콤보박스 시그널 처리가 끝난 뒤에 창을 바꿔 끼운다
         QTimer.singleShot(0, self._rebuild)
+
+    def _set_lang_locked(self, locked: bool) -> None:
+        """모터 제어 중(비상정지 HOLD 포함)에는 언어 선택 칸을 비활성화해 클릭할 수 없게 한다."""
+        if locked == self._lang_locked:
+            return
+        self._lang_locked = locked
+        tip = tr("모터 제어 중에는 언어를 바꿀 수 없습니다. 정지 후 바꾸세요.") if locked else tr("화면 언어")
+        for w in (self.lang, self._lang_icon):
+            w.setEnabled(not locked)
+            w.setToolTip(tip)
+
+    def _on_connected_changed(self, on: bool) -> None:
+        if not on:  # 연결을 끊으면 스냅샷이 더 오지 않으므로 여기서 풀어 준다
+            self._set_lang_locked(False)
 
     def _rebuild(self) -> None:
         """현재 언어로 창을 새로 만들고 상태(연결, 창 크기, 입력값, 그래프 보기, 로그)를 넘긴다.
@@ -292,6 +310,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ 갱신
     def _on_snapshot(self, s: MotorSnapshot) -> None:
+        self._set_lang_locked(s.mode != ControlMode.IDLE)
         self.conn.update_snapshot(s)
         self.status.update_snapshot(s)
         self.control.update_snapshot(s)
