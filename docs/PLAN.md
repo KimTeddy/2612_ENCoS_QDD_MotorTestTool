@@ -45,7 +45,7 @@ KP 0~500, **KD 0~50**, SPD ±18 rad/s, POS ±12.5 rad, **TOR ±320 Nm**, **CUR �
 ## 3. 아키텍처
 
 ```
-2612_ENCoS_QDD_MotorControl/   (2026-12 폴더 이름 변경, 이전: ENCoS_motor_py)
+2612_ENCoS_QDD_MotorTestTool/   (2026-12 폴더 이름 변경, 이전: ENCoS_motor_py)
 ├─ pyproject.toml / requirements.txt / README.md / run_gui.bat / run_cli.bat
 ├─ docs/PLAN.md                 ← 이 계획서 사본 (구현 1단계에서 저장)
 ├─ encos/                       ← Qt 비의존 코어 라이브러리
