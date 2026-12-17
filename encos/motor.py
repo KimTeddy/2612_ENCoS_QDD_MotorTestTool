@@ -280,7 +280,8 @@ class History:
 
     COLS = tuple(c for c in FEEDBACK_COLUMNS if c != "mode")
 
-    def __init__(self, capacity: int = 60000):
+    # 200 Hz 피드백 기준 약 10분 (12.5 MB). 그래프를 축소하면 이 범위까지 과거를 볼 수 있다.
+    def __init__(self, capacity: int = 120_000):
         self._cap = capacity
         self._buf = np.full((capacity, len(self.COLS)), np.nan)
         self._n = 0
@@ -295,21 +296,53 @@ class History:
         with self._lock:
             self._n = 0
 
-    def get(self, seconds: float | None = None) -> np.ndarray:
+    def __len__(self) -> int:
+        return min(self._n, self._cap)
+
+    def last_t(self) -> float | None:
+        """가장 최근 행의 시각 (없으면 None)."""
+        with self._lock:
+            if self._n == 0:
+                return None
+            return float(self._buf[(self._n - 1) % self._cap, 0])
+
+    def first_t(self) -> float | None:
+        """버퍼에 남아 있는 가장 오래된 행의 시각 (없으면 None)."""
+        with self._lock:
+            if self._n == 0:
+                return None
+            return float(self._buf[self._n % self._cap if self._n > self._cap else 0, 0])
+
+    def get_range(self, t0: float | None = None, t1: float | None = None) -> np.ndarray:
+        """t0 <= t <= t1 인 행만 시간 순서로 복사해 돌려준다 (필요한 부분만 복사)."""
         with self._lock:
             n = min(self._n, self._cap)
             if n == 0:
                 return np.empty((0, len(self.COLS)))
-            end = self._n % self._cap
-            if self._n <= self._cap:
-                data = self._buf[:n].copy()
+            start = self._n % self._cap if self._n > self._cap else 0  # 가장 오래된 행의 위치
+            if start == 0:
+                tcol = self._buf[:n, 0]
             else:
-                data = np.concatenate((self._buf[end:], self._buf[:end]))
-        if seconds is not None and len(data):
-            tmax = data[-1, 0]
-            i = np.searchsorted(data[:, 0], tmax - seconds)
-            data = data[i:]
-        return data
+                tcol = np.concatenate((self._buf[start:, 0], self._buf[:start, 0]))
+            i0 = 0 if t0 is None else int(np.searchsorted(tcol, t0, "left"))
+            i1 = n if t1 is None else int(np.searchsorted(tcol, t1, "right"))
+            if i1 <= i0:
+                return np.empty((0, len(self.COLS)))
+            a, b = start + i0, start + i1  # 링버퍼 위 위치 (cap 을 넘으면 앞쪽으로 돌아감)
+            if b <= self._cap:
+                return self._buf[a:b].copy()
+            if a >= self._cap:
+                return self._buf[a - self._cap : b - self._cap].copy()
+            return np.concatenate((self._buf[a:], self._buf[: b - self._cap]))
+
+    def get(self, seconds: float | None = None) -> np.ndarray:
+        """최근 seconds 초 (None 이면 전체)."""
+        if seconds is None:
+            return self.get_range()
+        last = self.last_t()
+        if last is None:
+            return self.get_range()
+        return self.get_range(last - seconds, None)
 
 
 # ---------------------------------------------------------------------------
