@@ -243,10 +243,42 @@ class SyncResult:
     missing: list[int]
 
 
-class History:
-    """그래프용 링버퍼 (numpy). 수신 스레드가 append, GUI 가 get."""
+# 피드백 한 줄(행)의 열. 수신할 때마다 이 순서의 튜플이 만들어져 History 와 리스너로 간다.
+FEEDBACK_COLUMNS = (
+    "t_s",
+    "mode",
+    "position_deg",
+    "speed_rpm",
+    "current_a",
+    "torque_est_nm",
+    "motor_temp_c",
+    "mos_temp_c",
+    "error",
+    "sp_position_deg",
+    "sp_speed_rpm",
+    "sp_current_a",
+    "sp_torque_nm",
+)
 
-    COLS = ("t", "pos_deg", "speed_rpm", "current_a", "torque_nm", "sp_pos_deg", "sp_speed_rpm", "sp_current_a")
+# CSV 등 숫자만 다루는 곳에서 쓰는 제어 모드 번호
+MODE_CODE = {
+    ControlMode.IDLE: 0,
+    ControlMode.FORCE_POSITION: 1,
+    ControlMode.SERVO_POSITION: 2,
+    ControlMode.SERVO_SPEED: 3,
+    ControlMode.CURRENT: 4,
+    ControlMode.TORQUE: 5,
+    ControlMode.HOLD: 6,
+}
+
+
+class History:
+    """그래프용 링버퍼 (numpy). 수신 스레드가 append, GUI 가 get.
+
+    열은 FEEDBACK_COLUMNS 에서 문자열인 mode 만 뺀 것 (모두 숫자).
+    """
+
+    COLS = tuple(c for c in FEEDBACK_COLUMNS if c != "mode")
 
     def __init__(self, capacity: int = 60000):
         self._cap = capacity
@@ -532,20 +564,7 @@ class Motor:
     def remove_feedback_listener(self, fn: Callable[[tuple], None]) -> None:
         self._fb_listeners = [f for f in self._fb_listeners if f is not fn]
 
-    FEEDBACK_COLUMNS = (
-        "t_s",
-        "mode",
-        "position_deg",
-        "speed_rpm",
-        "current_a",
-        "torque_est_nm",
-        "motor_temp_c",
-        "mos_temp_c",
-        "error",
-        "sp_position_deg",
-        "sp_speed_rpm",
-        "sp_current_a",
-    )
+    FEEDBACK_COLUMNS = FEEDBACK_COLUMNS
 
     def _on_frame(self, f: CanFrame) -> None:
         """수신 스레드에서 호출. 모터 ID 프레임을 해석해 상태를 갱신한다."""
@@ -594,8 +613,7 @@ class Motor:
                 if r.error:
                     self._set_error(r.error)
         if row is not None:
-            # History.COLS = t, pos, speed, current, torque, sp_pos, sp_speed, sp_current
-            self.history.append(row[:1] + row[2:6] + row[9:12])
+            self.history.append(row[:1] + row[2:])  # mode(문자열) 제외
             for fn in self._fb_listeners:
                 try:
                     fn(row)
@@ -606,6 +624,7 @@ class Motor:
         cur = self._current_a
         tq = cur * self.kt if cur is not None else None
         sp_pos, sp_spd, sp_cur = self._cmd_cols if self._mode != ControlMode.IDLE else (NAN, NAN, NAN)
+        sp_tq = sp_cur * self.kt  # 토크 모드: 목표 토크 그대로, 전류 모드: 목표 전류 × Kt
 
         def f(v):
             return NAN if v is None else v
@@ -623,7 +642,19 @@ class Motor:
             sp_pos,
             sp_spd,
             sp_cur,
+            sp_tq,
         )
+
+    def sample(self) -> tuple[tuple, float]:
+        """지금 순간의 최신 상태 한 줄(FEEDBACK_COLUMNS 순서)과 마지막 피드백 이후 경과 시간(s).
+
+        고정 주기 기록(CsvRecorder)이 호출한다. 피드백이 없었으면 경과 시간은 NaN.
+        """
+        now = time.perf_counter()
+        with self._lock:
+            row = self._history_row(now)
+            age = (now - self._last_fb_t) if self._last_fb_t is not None else NAN
+        return row, age
 
     def _set_error(self, code: int) -> None:
         if code == self._error:

@@ -248,6 +248,15 @@ class MainWindow(QMainWindow):
         if mid:
             self.conn.set_motor_id(int(mid))
         try:
+            types = st.value("plot/types")
+            if types:
+                self.plot.set_plot_types(str(types).split(","))
+            n = st.value("plot/count")
+            if n:
+                self.plot.set_plot_count(int(n))
+        except (TypeError, ValueError):
+            pass
+        try:
             s = SafetyLimits(
                 max_current_a=float(st.value("safety/max_current", 10.0)),
                 max_torque_nm=float(st.value("safety/max_torque", 20.0)),
@@ -271,6 +280,8 @@ class MainWindow(QMainWindow):
         st.setValue("baud", self.conn.baud.currentData())
         st.setValue("model", self.conn.model.currentText())
         st.setValue("motor_id", self.conn.motor_id.value())
+        st.setValue("plot/types", ",".join(self.plot.plot_types()))
+        st.setValue("plot/count", self.plot.plot_count())
         s = self.safety.current()
         st.setValue("safety/max_current", s.max_current_a)
         st.setValue("safety/max_torque", s.max_torque_nm)
