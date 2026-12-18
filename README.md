@@ -4,6 +4,7 @@ ENCoS QDD 모터를 ENCoS USB-CAN 모듈(시리얼 `0xAA` 프로토콜)로 구�
 제조사 툴(MotorTool V1.25)에서 생기던 통신 끊김, 프로그램 종료, 창 크기 조절 시 끊김 문제를 구조적으로 해결하는 것이 목적입니다.
 
 - 설계 문서: [docs/PLAN.md](docs/PLAN.md)
+- 배포(GitHub Releases) 절차: [docs/RELEASE.md](docs/RELEASE.md)
 - 근거 자료: `자료/` 폴더 (매뉴얼 V1.19EAP, 제조사 C/Python 데모)
 
 ---
