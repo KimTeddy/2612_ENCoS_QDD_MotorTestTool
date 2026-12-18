@@ -193,10 +193,19 @@ def build_setpoint(args, m: Motor):
 
 
 def cmd_run(args) -> int:
+    # CSV 설정은 포트를 열기 전에 검사 (잘못된 열 이름/주파수는 안내만 하고 끝냄)
+    if args.csv:
+        try:
+            CsvRecorder(None, args.csv_fields.split(","), args.csv_rate, args.csv_dir)
+        except ValueError as e:
+            print(f"CSV 설정 오류: {e}")
+            return 2
     with make_bus(args) as bus:
         m = make_motor(args, bus)
         raw = RawFrameLogger(bus) if args.raw_log else None
         rec = CsvRecorder(m, args.csv_fields.split(","), args.csv_rate, args.csv_dir) if args.csv else None
+        rec_started = False
+        rec_failed_shown = False
         if raw:
             raw.start()
             print(f"raw 로그: {raw.path}")
@@ -206,15 +215,20 @@ def cmd_run(args) -> int:
                 print(f"모터 응답 없음 ({LINK_TEXT_KO[m.link]})")
                 return 1
             m.sync_limits()
-            if rec:
-                rec.start()
-                print(f"CSV 기록: {rec.path}")
             sp = build_setpoint(args, m)
             if args.mode == "fph":
                 cur = m.snapshot().position_deg or 0.0
-                if abs(cur - args.value) > 15 and not args.yes:
+                if not abs(cur - args.value) <= 15 and not args.yes:  # NaN 도 여기서 걸림
                     print(f"현재 위치 {cur:.1f}° 와 목표 {args.value:.1f}° 차이가 큽니다. --yes 로 강행")
                     return 1
+            if rec:  # 시작 확인을 통과한 뒤에 파일을 만든다 (거부되면 빈 CSV 가 남지 않게)
+                try:
+                    rec.start()
+                except OSError as e:
+                    print(f"CSV 파일을 만들 수 없습니다: {e}")
+                    return 1
+                rec_started = True
+                print(f"CSV 기록: {rec.path}")
             m.enable(sp)
             if args.wave_amp:
                 amp = math.radians(args.wave_amp) if args.mode == "fph" else args.wave_amp
@@ -230,20 +244,24 @@ def cmd_run(args) -> int:
                 if m.mode.value == "idle":
                     print("제어가 해제되었습니다 (통신 끊김 또는 오류). 로그를 확인하세요.")
                     break
+                if rec and rec.error and not rec_failed_shown:
+                    rec_failed_shown = True
+                    print(f"CSV 파일 쓰기 실패로 기록이 멈췄습니다: {rec.error}")
                 time.sleep(0.02)
         except KeyboardInterrupt:
             print("중단")
-        except MotorNotReady as e:
+        except (MotorNotReady, ValueError) as e:  # ValueError: NaN 등 잘못된 목표값
             print(f"시작 불가: {e}")
             return 1
         finally:
             m.disable("CLI 종료")
             time.sleep(0.1)
             print(status_line(m))
-            if rec:
+            m.close()  # 제어 루프를 멈춘 뒤 0 A 로 끝냄 (낮은 --rate 에서도)
+            if rec and rec_started:
                 rec.stop()
-                print(f"CSV 저장: {rec.path} ({rec.written} 행)")
-            m.close()
+                note = f", 쓰기 실패: {rec.error}" if rec.error else ""
+                print(f"CSV 저장: {rec.path} ({rec.written} 행{note})")
             if raw:
                 raw.stop()
         return 0
@@ -256,7 +274,7 @@ def main(argv=None) -> int:
     ap.add_argument("--id", type=int, default=1, help="모터 ID (기본 1)")
     ap.add_argument("--model", default=DEFAULT_MODEL.name, choices=sorted(MODELS))
     ap.add_argument("--sim", action="store_true", help="가상 모터 사용")
-    ap.add_argument("--rate", type=float, default=200.0, help="제어 주기 Hz")
+    ap.add_argument("--rate", type=float, default=200.0, help="제어 주기 Hz (20~1000, GUI 와 같은 범위)")
     ap.add_argument("--max-current", type=float, default=10.0, help="소프트 전류 제한 A")
     ap.add_argument("--max-torque", type=float, default=20.0, help="소프트 토크 제한 Nm")
     ap.add_argument("--max-speed", type=float, default=30.0, help="소프트 속도 제한 rpm")
@@ -297,6 +315,8 @@ def main(argv=None) -> int:
     p.add_argument("--yes", action="store_true")
 
     args = ap.parse_args(argv)
+    if not 20.0 <= args.rate <= 1000.0:  # 너무 느리면 모터 CAN 타임아웃(500 ms)에 가까워진다
+        ap.error("--rate 는 20~1000 Hz 사이여야 합니다.")
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
