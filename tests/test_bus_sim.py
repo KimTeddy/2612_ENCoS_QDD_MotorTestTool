@@ -1,6 +1,7 @@
 """시뮬레이터 기반 통합 테스트: 통신 안정성 / 장애 복구 / 제어 동작."""
 
 import math
+import threading
 import time
 
 import pytest
@@ -17,6 +18,8 @@ from encos.motor import (
     SafetyLimits,
     ServoPosition,
     ServoSpeed,
+    Torque,
+    Waveform,
 )
 from encos.simulator import SimMotor, SimTransport
 
@@ -219,3 +222,140 @@ def test_send_rate(rig):
     assert c.send_rate_hz > 150, c
     assert c.max_gap_ms < 30, c
     m.disable()
+
+
+# --- 리뷰(2026-12-17)에서 찾은 문제의 회귀 테스트 ------------------------------------
+
+
+def _cmd(sim) -> dict:
+    return sim.motor.cmd or {}
+
+
+def _ctrl_times(sim, t0, t1, mode):
+    return [t for (t, cid, md) in list(sim.command_log) if t0 <= t <= t1 and md == mode]
+
+
+def test_query_all_interleaves_with_control_at_low_rate(rig):
+    """연속 조회 중에도 제어 명령이 작업과 번갈아 나간다 (예전: 50 Hz 에서 400 ms 넘게 공백)."""
+    sim, bus, m = rig
+    m.rate_hz = 50
+    m.enable(ServoSpeed(speed_rpm=5.0))
+    time.sleep(0.2)
+    t0 = time.perf_counter()
+    m.query_all()
+    t1 = time.perf_counter()
+    times = _ctrl_times(sim, t0, t1, P.Mode.SERVO_SPEED)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert len(times) >= 10, times
+    assert max(gaps) < 0.15, max(gaps)
+    m.disable()
+
+
+def test_estop_not_delayed_by_queued_jobs(rig):
+    sim, bus, m = rig
+    m.rate_hz = 50
+    m.enable(ServoSpeed(speed_rpm=20.0))
+    time.sleep(0.2)
+    th = threading.Thread(target=m.query_all, daemon=True)
+    th.start()
+    time.sleep(0.1)
+    t0 = time.perf_counter()
+    m.estop("test")
+    assert wait_until(lambda: _cmd(sim).get("speed_rpm") == 0.0, 0.15), sim.motor.cmd
+    assert time.perf_counter() - t0 < 0.15
+    th.join(5.0)
+    m.disable()
+
+
+def test_close_right_after_disable_ends_with_zero_current(rig):
+    """disable() 직후 close(): 아직 안 나간 0 A 명령이 사라지지 않는다."""
+    sim, bus, m = rig
+    m.enable(ServoSpeed(speed_rpm=30.0))
+    assert wait_until(lambda: _cmd(sim).get("speed_rpm") == 30.0, 0.5)
+    m.disable()
+    m.close()
+    assert _cmd(sim).get("ctrl") == 0 and _cmd(sim).get("value") == 0.0, sim.motor.cmd
+
+
+def test_bus_close_releases_motor_without_motor_close():
+    """PLAN 3.2 예제처럼 Motor.close() 없이 'with Bus(...)' 를 빠져나가도 0 A 로 끝난다."""
+    sim = SimTransport(SimMotor(motor_id=1))
+    with Bus(transport=sim) as bus:
+        m = Motor(bus, motor_id=1)
+        m.start()
+        assert wait_until(lambda: m.link == Link.ONLINE, 2.0)
+        m.enable(ServoSpeed(speed_rpm=30.0))
+        assert wait_until(lambda: _cmd(sim).get("speed_rpm") == 30.0, 0.5)
+        m.disable()
+    assert _cmd(sim).get("ctrl") == 0 and _cmd(sim).get("value") == 0.0, sim.motor.cmd
+    assert not m.running
+
+
+def test_enable_refused_while_motor_error(rig):
+    """오류가 남아 있을 때 시작하면 fault_action 이 걸리지 않고 오류 해제 후 그대로 돌던 문제."""
+    sim, bus, m = rig
+    sim.motor.error = 1
+    assert wait_until(lambda: m.snapshot().error == 1, 1.0)
+    with pytest.raises(MotorNotReady):
+        m.enable(Current(current_a=8.0))
+    sim.motor.error = 0
+    assert wait_until(lambda: m.snapshot().error == 0, 1.0)
+    time.sleep(0.1)
+    assert m.mode == ControlMode.IDLE
+
+
+def test_waveform_cleared_on_mode_switch(rig):
+    """서보 위치용 ±30° 파형이 전류 모드로 바꾼 뒤 ±30 A 로 더해지던 문제."""
+    sim, bus, m = rig
+    m.enable(ServoPosition(pos_deg=0.0, speed_rpm=10.0, current_limit_a=5.0))
+    m.set_waveform(Waveform("square", 30.0, 1.0))
+    time.sleep(0.1)
+    m.enable(Current(current_a=0.0))
+    assert m.snapshot().waveform is None
+    time.sleep(0.1)
+    assert _cmd(sim).get("ctrl") == 0 and _cmd(sim).get("value") == 0.0, sim.motor.cmd
+    m.disable()
+
+
+@pytest.mark.parametrize(
+    "sp",
+    [
+        ServoPosition(pos_deg=math.nan),
+        ForcePosition(pos_rad=math.nan),
+        ServoSpeed(speed_rpm=math.inf),
+        Current(current_a=math.nan),
+        Torque(torque_nm=-math.inf),
+    ],
+)
+def test_non_finite_setpoint_rejected(rig, sp):
+    sim, bus, m = rig
+    with pytest.raises(ValueError):
+        m.enable(sp)
+    assert m.mode == ControlMode.IDLE
+    with pytest.raises(ValueError):
+        m.set_waveform(Waveform("sine", math.nan, 1.0))
+
+
+def test_can_timeout_fraction_rejected(rig):
+    sim, bus, m = rig
+    with pytest.raises(ValueError):
+        m.set_can_timeout(0.4)  # int() 로 0 이 되어 보호가 꺼지던 문제
+    assert sim.motor.can_timeout_ms == 500
+
+
+def test_listeners_removed_on_close(rig):
+    sim, bus, m = rig
+    assert m._on_frame in bus._listeners
+    m.close()
+    assert m._on_frame not in bus._listeners  # 바운드 메서드는 'is' 비교로는 안 지워졌음
+
+
+def test_reopen_shows_connecting_until_motor_answers(rig):
+    """시리얼 재연결 직후, 모터가 아직 응답하지 않았는데 '정상 통신'으로 보이던 문제."""
+    sim, bus, m = rig
+    sim.drop_responses(1.5)
+    sim.unplug(1)
+    assert wait_until(lambda: bus.stats().reconnects >= 1, 1.5)
+    time.sleep(0.05)
+    assert m.link != Link.ONLINE, m.link
+    assert wait_until(lambda: m.link == Link.ONLINE, 3.0), m.link

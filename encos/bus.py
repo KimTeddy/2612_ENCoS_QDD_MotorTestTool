@@ -175,11 +175,15 @@ class Bus:
         self._waiters: list[_Waiter] = []
         self._listeners: list[Callable[[CanFrame], None]] = []
         self._tx_listeners: list[Callable[[CanFrame], None]] = []
+        self._close_hooks: list[Callable[[], None]] = []  # close() 가 포트를 닫기 전에 호출 (Motor 정리)
         self._stop = threading.Event()
         self._rx_thread: threading.Thread | None = None
         self._running = False
         self._last_reopen_try = 0.0
         self._port_down_since: float | None = None
+        # 포트 세대 번호: 포트 오류로 닫힐 때마다 1 증가 (통계 초기화와 무관).
+        # Motor 는 '이번 세대에 받은 응답'이 있어야 정상 통신으로 본다 (아주 짧은 끊김도 놓치지 않게).
+        self.port_epoch = 0
         self.last_rx_time: float = 0.0
         self.last_tx_time: float = 0.0
 
@@ -200,6 +204,13 @@ class Bus:
     def close(self) -> None:
         if not self._running:
             return
+        # 이 버스를 쓰는 Motor 를 먼저 정리한다 (제어 루프 정지 후 0 A).
+        # Motor.close() 없이 'with Bus(...)' 를 빠져나가도 해제 명령이 나가게 하기 위함.
+        for fn in list(self._close_hooks):
+            try:
+                fn()
+            except Exception as e:
+                self.events.error(tr("포트 닫기 전 정리 중 예외: {err}", err=repr(e)))
         self._running = False
         self._stop.set()
         with self._tx_lock:
@@ -233,14 +244,21 @@ class Bus:
     def add_listener(self, fn: Callable[[CanFrame], None]) -> None:
         self._listeners = self._listeners + [fn]
 
+    # 제거는 == 로 비교한다. 바운드 메서드(obj.method)는 꺼낼 때마다 새 객체라 'is' 로는 영영 안 지워진다.
     def remove_listener(self, fn: Callable[[CanFrame], None]) -> None:
-        self._listeners = [f for f in self._listeners if f is not fn]
+        self._listeners = [f for f in self._listeners if f != fn]
 
     def add_tx_listener(self, fn: Callable[[CanFrame], None]) -> None:
         self._tx_listeners = self._tx_listeners + [fn]
 
     def remove_tx_listener(self, fn: Callable[[CanFrame], None]) -> None:
-        self._tx_listeners = [f for f in self._tx_listeners if f is not fn]
+        self._tx_listeners = [f for f in self._tx_listeners if f != fn]
+
+    def add_close_hook(self, fn: Callable[[], None]) -> None:
+        self._close_hooks = self._close_hooks + [fn]
+
+    def remove_close_hook(self, fn: Callable[[], None]) -> None:
+        self._close_hooks = [f for f in self._close_hooks if f != fn]
 
     # -- TX ----------------------------------------------------------------
     def send(self, can_id: int, data: bytes) -> bool:
@@ -361,6 +379,7 @@ class Bus:
             if not self.transport.is_open and self._port_down_since is not None:
                 return
             self._stats.port_errors += 1
+            self.port_epoch += 1
             self._port_down_since = time.perf_counter()
             try:
                 self.transport.close()
@@ -380,6 +399,8 @@ class Bus:
             return
         self._last_reopen_try = now
         with self._tx_lock:
+            if not self._running:  # 그사이 close() 됨: 다시 열면 포트 핸들이 남는다
+                return
             try:
                 self.transport.open()
             except Exception:

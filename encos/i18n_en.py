@@ -64,6 +64,11 @@ EN: dict[str, str] = {
     "모터와 통신이 정상이 아닙니다 ({link}).": "Motor is not communicating normally ({link}).",
     "제어 루프가 실행 중이 아닙니다 (start() 필요).": "Control loop is not running (start() required).",
     "모터가 제어 중입니다. 먼저 정지(비활성)하세요.": "Motor is under control. Stop it (idle) first.",
+    "모터 오류 상태입니다 ({text}). 오류가 해제된 뒤 시작하세요.": (
+        "Motor is in an error state ({text}). Start again after the error clears."
+    ),
+    "연결이 종료되어 작업이 취소되었습니다.": "The operation was cancelled because the connection closed.",
+    "목표값 {name} 이(가) 올바른 숫자가 아닙니다: {value}": "Setpoint {name} is not a valid number: {value}",
     "제어 시작 [{mode}] {sp}": "Control started [{mode}] {sp}",
     "제어 해제 (0 A, 자유 상태)": "Control released (0 A, free coasting)",
     "비상 정지 → 속도 0 유지(HOLD)": "E-STOP → holding speed 0 (HOLD)",
@@ -128,6 +133,7 @@ EN: dict[str, str] = {
     "포트 닫힘": "Port closed",
     "프레임 디코드 예외: {err}": "Frame decode exception: {err}",
     "수신 리스너 예외: {err}": "RX listener exception: {err}",
+    "포트 닫기 전 정리 중 예외: {err}": "Exception while cleaning up before closing the port: {err}",
     "시리얼 포트 오류: {err}. 자동 재연결 시도": "Serial port error: {err}. Reconnecting automatically",
     "시리얼 포트 오류: {err}. 재연결 필요": "Serial port error: {err}. Reconnect required",
     "시리얼 포트 재연결 성공 ({down:.1f}s 끊김)": "Serial port reconnected (down for {down:.1f}s)",

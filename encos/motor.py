@@ -9,6 +9,7 @@
 - 응답이 lost_timeout 이상 없으면 LOST로 바꾸고, 제어 중이었다면 제어를 해제한다.
   응답이 돌아오면 ONLINE으로 자동 복귀하지만 모션은 자동으로 재개하지 않는다.
 - 조회와 설정 같은 단발 작업은 작업 큐로 제어 스레드에서 실행한다. 버스를 동시에 쓰지 않는다.
+  제어 중에는 제어 명령과 번갈아 하나씩만 실행하고, 모터 오류 반응과 해제(0 A) 명령이 작업보다 먼저다.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ import queue
 import threading
 import time
 from collections import deque
-from concurrent.futures import Future
-from dataclasses import dataclass, field, replace
+from concurrent.futures import CancelledError, Future
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from typing import Callable
 
@@ -137,6 +138,14 @@ PRIMARY_FIELD = {
     Current: "current_a",
     Torque: "torque_nm",
 }
+
+
+def _check_setpoint(sp) -> None:
+    """목표값/파형의 숫자 필드가 모두 유한한지 확인 (NaN 이 소프트 리밋을 그대로 통과하거나 0 으로 바뀌는 것 방지)."""
+    for f in fields(sp):
+        v = getattr(sp, f.name)
+        if isinstance(v, (int, float)) and not math.isfinite(v):
+            raise ValueError(tr("목표값 {name} 이(가) 올바른 숫자가 아닙니다: {value}", name=f.name, value=v))
 
 
 def describe_setpoint(sp) -> str:
@@ -409,6 +418,7 @@ class Motor:
         self._error = 0
         self._last_fb_t: float | None = None
         self._last_rx_t: float | None = None
+        self._rx_epoch = bus.port_epoch  # 마지막 응답을 받은 포트 세대 (Bus.port_epoch)
         # 링크
         self._link = Link.DISCONNECTED
         self._ever_online = False
@@ -420,7 +430,7 @@ class Motor:
         self._wave: Waveform | None = None
         self._wave_t0 = 0.0
         self._free_sends = 0
-        self._fault_pending = 0
+        self._job_turn = True  # 제어 중: 직전 주기에 제어 명령을 보냈으면 이번 주기에 단발 작업 하나 허용
         self._ack_idx = 0
         self._poll_idx = 0
         self._next_poll_t = 0.0
@@ -449,6 +459,7 @@ class Motor:
         self.history = History()
         self._fb_listeners: list[Callable[[tuple], None]] = []
         bus.add_listener(self._on_frame)
+        bus.add_close_hook(self.close)  # 버스가 먼저 닫혀도 0 A 로 끝나게
 
     # ------------------------------------------------------------------ props
     @property
@@ -495,18 +506,25 @@ class Motor:
         self._thread.start()
 
     def close(self, release: bool = True) -> None:
-        """제어 루프 정지. release=True 면 제어 중일 때 0 A 명령을 보내고 끝낸다."""
-        if release and self._mode != ControlMode.IDLE and self.bus.port_open:
-            for _ in range(2):
-                self.bus.send(self._motor_id, P.encode_current(0.0, ack=0))
+        """제어 루프 정지. release=True 면 제어 중(또는 해제 직후)이었을 때 0 A 명령으로 끝낸다.
+
+        0 A 는 루프가 멈춘 뒤에 보낸다. 먼저 보내면 루프가 그 뒤에 제어 명령을 한 번 더 보낼 수 있고,
+        disable() 직후라면 아직 안 나간 0 A 명령이 루프와 함께 사라진다.
+        """
         with self._lock:
+            need_release = self._mode != ControlMode.IDLE or self._free_sends > 0
             self._mode = ControlMode.IDLE
             self._sp = None
+            self._wave = None
+            self._free_sends = 0
         self._stop.set()
         t = self._thread
         if t is not None and t is not threading.current_thread():
             t.join(timeout=2.0)
         self._thread = None
+        if release and need_release and self.bus.port_open:
+            for _ in range(2):
+                self.bus.send(self._motor_id, P.encode_current(0.0, ack=0))
         while True:
             try:
                 fn, fut = self._jobs.get_nowait()
@@ -514,6 +532,7 @@ class Motor:
                 break
             fut.cancel()
         self.bus.remove_listener(self._on_frame)
+        self.bus.remove_close_hook(self.close)
 
     # --------------------------------------------------------------- control
     def _require_ready(self) -> None:
@@ -533,15 +552,20 @@ class Motor:
         mode = SETPOINT_MODE.get(type(sp))
         if mode is None:
             raise TypeError(f"unknown setpoint {sp!r}")
+        _check_setpoint(sp)
         self._require_ready()
+        if self._error and self.fault_action != "none":
+            raise MotorNotReady(
+                tr("모터 오류 상태입니다 ({text}). 오류가 해제된 뒤 시작하세요.", text=P.error_text(self._error))
+            )
         with self._lock:
             changed = mode != self._mode
             self._sp = sp
             self._mode = mode
             self._free_sends = 0
-            self._fault_pending = 0
             if changed:
                 self._last_ctrl_send_t = None
+                self._wave = None  # 이전 모드 단위의 파형이 새 모드 값에 더해지지 않게
                 self._wave_t0 = time.perf_counter()
                 self._cmd_cols = (NAN, NAN, NAN)  # 이전 모드의 목표값이 기록에 섞이지 않게
         if changed:
@@ -552,10 +576,13 @@ class Motor:
         if SETPOINT_MODE.get(type(sp)) != self._mode:
             self.enable(sp)
             return
+        _check_setpoint(sp)
         with self._lock:
             self._sp = sp
 
     def set_waveform(self, wf: Waveform | None) -> None:
+        if wf is not None:
+            _check_setpoint(wf)
         with self._lock:
             self._wave = wf if (wf is not None and wf.amplitude != 0.0) else None
             self._wave_t0 = time.perf_counter()
@@ -620,6 +647,7 @@ class Motor:
         row = None
         with self._lock:
             self._last_rx_t = f.t
+            self._rx_epoch = self.bus.port_epoch
             if isinstance(r, P.Feedback):
                 if r.msg_type == 1 and self._mode != ControlMode.FORCE_POSITION:
                     # Type1 은 POS 범위(±12.5 rad)로 포화되므로 비-PVT 모드에서는 온도만 사용
@@ -705,9 +733,8 @@ class Motor:
             return
         prev, self._error = self._error, code
         if code:
+            # 제어 중이면 _cycle 이 오류가 남아 있는 동안 매 주기 fault_action 을 적용한다 (level 방식)
             self.events.error(tr("모터 오류 코드 {code}: {text}", code=code, text=P.error_text(code)))
-            if self._mode in ACTIVE_MODES:
-                self._fault_pending = code
         elif prev:
             self.events.info(tr("모터 오류 해제"))
 
@@ -734,30 +761,35 @@ class Motor:
     def _cycle(self) -> None:
         now = time.perf_counter()
         self._supervise(now)
+        port_ok = self.bus.port_open
 
-        try:
-            job = self._jobs.get_nowait()
-        except queue.Empty:
-            job = None
-        if job is not None:
-            fn, fut = job
-            if fut.set_running_or_notify_cancel():
-                try:
-                    fut.set_result(fn())
-                except BaseException as e:
-                    fut.set_exception(e)
+        # 1) 모터 오류 반응: 작업보다 먼저, 오류가 남아 있는 동안 제어 모드면 매 주기 (level 방식)
+        if port_ok and self._error and self._mode in ACTIVE_MODES:
+            text = P.error_text(self._error)
+            if self.fault_action == "hold":
+                self.estop(tr("모터 오류: {text}", text=text))
+            elif self.fault_action == "disable":
+                self.disable(tr("모터 오류: {text}", text=text))
+
+        # 2) 단발 작업(조회/설정/영점). 제어 중에는 제어 명령과 번갈아 하나씩만 실행해서
+        #    연속 조회(query_all, sync_limits)가 keepalive·비상정지·해제 명령을 막지 않게 한다.
+        if self._job_allowed(port_ok):
+            try:
+                job = self._jobs.get_nowait()
+            except queue.Empty:
+                job = None
+            if job is not None:
+                self._job_turn = False
+                fn, fut = job
+                if fut.set_running_or_notify_cancel():
+                    try:
+                        fut.set_result(fn())
+                    except BaseException as e:
+                        fut.set_exception(e)
+                return
+
+        if not port_ok:
             return
-
-        if not self.bus.port_open:
-            return
-
-        if self._fault_pending:
-            code, self._fault_pending = self._fault_pending, 0
-            if self._mode in ACTIVE_MODES:
-                if self.fault_action == "hold":
-                    self.estop(tr("모터 오류: {text}", text=P.error_text(code)))
-                elif self.fault_action == "disable":
-                    self.disable(tr("모터 오류: {text}", text=P.error_text(code)))
 
         if self._free_sends > 0:
             self._free_sends -= 1
@@ -776,18 +808,31 @@ class Motor:
         payload, match = self._build_command(now)
         if payload is not None:
             self._transact(payload, match, ctrl=True)
+            self._job_turn = True
+
+    def _job_allowed(self, port_ok: bool) -> bool:
+        if not port_ok:
+            return True  # 어차피 송신 불가: 작업은 바로 실패하고 끝난다
+        if self._free_sends > 0:
+            return False  # 해제(0 A) 명령이 먼저
+        return self._mode == ControlMode.IDLE or self._job_turn
 
     def _supervise(self, now: float) -> None:
+        last_rx = self._last_rx_t  # 한 번만 읽는다 (다른 스레드가 None 으로 바꿀 수 있음)
+        if self._rx_epoch != self.bus.port_epoch:
+            # 포트가 끊겼다 다시 열린 뒤에는 모터가 실제로 응답하기 전까지 '응답 대기'로 본다
+            # (끊김이 한 주기보다 짧아 PORT_ERROR 를 못 본 경우 포함)
+            last_rx = None
         if not self.bus.running:
             link = Link.DISCONNECTED
         elif not self.bus.port_open:
             link = Link.PORT_ERROR
-        elif self._last_rx_t is None:
+        elif last_rx is None:
             link = Link.CONNECTING
         else:
-            silent = now - self._last_rx_t
+            silent = now - last_rx
             if self._lost:
-                if self._last_rx_t > self._lost_since:
+                if last_rx > self._lost_since:
                     self._lost = False
                     self._last_lost_dur = now - self._lost_since
                     self.events.warn(
@@ -811,13 +856,12 @@ class Motor:
             link = Link.LOST if self._lost else Link.ONLINE
 
         prev = self._link
-        if link == prev:
-            return
         self._link = link
-        if link == Link.ONLINE and not self._ever_online:
+        if link != prev and link == Link.ONLINE and not self._ever_online:
             self._ever_online = True
             self.events.info(tr("모터 응답 확인 (ID {id})", id=self._motor_id))
-        if link in (Link.LOST, Link.PORT_ERROR) and self._mode != ControlMode.IDLE:
+        # 바뀌는 순간만이 아니라 매 주기 확인: enable() 이 끊김 직전에 통과한 경우도 해제된다
+        if link != Link.ONLINE and self._mode != ControlMode.IDLE:
             self.disable(tr("통신 끊김으로 제어 해제. 복구 후 다시 시작하세요"))
 
     def _poll(self, now: float) -> None:
@@ -971,7 +1015,10 @@ class Motor:
         if not self.running or threading.current_thread() is self._thread:
             with self._job_lock:
                 return fn()
-        return self.submit(fn).result(timeout)
+        try:
+            return self.submit(fn).result(timeout)
+        except CancelledError:  # close() 가 대기 중인 작업을 취소함
+            raise MotorNotReady(tr("연결이 종료되어 작업이 취소되었습니다.")) from None
 
     # -- 조회
     def query(self, code: int, timeout: float = 0.1):
@@ -1083,9 +1130,10 @@ class Motor:
         return self.configure(P.ConfigCode.ACCELERATION, P.encode_set_acceleration(acc_rad_s2))
 
     def set_can_timeout(self, ms: int, allow_zero: bool = False):
+        ms = int(round(ms))  # 정수로 바꾼 값으로 검사 (0.4 → 0 이 검사를 빠져나가지 않게)
         if ms <= 0 and not allow_zero:
             raise ValueError(tr("CAN 타임아웃 0(보호 해제)은 위험하여 허용하지 않습니다."))
-        return self.configure(P.ConfigCode.CAN_TIMEOUT, P.encode_set_can_timeout(int(ms)))
+        return self.configure(P.ConfigCode.CAN_TIMEOUT, P.encode_set_can_timeout(ms))
 
     def set_kt(self, kt: float):
         res = self.configure(P.ConfigCode.KT, P.encode_set_kt(kt))
@@ -1121,6 +1169,11 @@ class Motor:
             time.sleep(post_delay)  # 매뉴얼: 설정 명령 후 500 ms 이상 대기
         return None if r is None else P.decode_system_frame(r.data)
 
+    def _system_idle_now(self, payload: bytes):
+        """영점/ID 설정: 대기열에 있는 동안 제어가 시작됐을 수 있으므로 실행 시점에 다시 확인."""
+        self._require_idle()
+        return self._system_now(payload)
+
     def query_id(self) -> int | None:
         """버스의 모터 ID 조회 (모터 1대 연결 시)."""
         sr = self._run_job(lambda: self._system_now(P.encode_query_id(), timeout=0.2, post_delay=0.0))
@@ -1137,7 +1190,7 @@ class Motor:
         if spd is not None and abs(spd) > 2.0:
             raise MotorNotReady(tr("모터가 회전 중입니다 ({spd:.1f} rpm). 정지 후 영점을 설정하세요.", spd=spd))
         mid = self._motor_id
-        sr = self._run_job(lambda: self._system_now(P.encode_set_zero(mid, offset_deg)))
+        sr = self._run_job(lambda: self._system_idle_now(P.encode_set_zero(mid, offset_deg)))
         ok = sr is not None and sr.kind == "zero_ok"
         if ok:
             self.history.clear()
@@ -1156,7 +1209,7 @@ class Motor:
         if not 1 <= new_id <= 0x7FE:
             raise ValueError(tr("ID 범위는 1~0x7FE"))
         old = self._motor_id
-        sr = self._run_job(lambda: self._system_now(P.encode_set_id(old, new_id)))
+        sr = self._run_job(lambda: self._system_idle_now(P.encode_set_id(old, new_id)))
         ok = sr is not None and sr.kind == "set_id_ok" and sr.motor_id == new_id
         if ok:
             with self._lock:
@@ -1171,7 +1224,7 @@ class Motor:
 
     def reset_id(self) -> bool:
         self._require_idle()
-        sr = self._run_job(lambda: self._system_now(P.encode_reset_id()))
+        sr = self._run_job(lambda: self._system_idle_now(P.encode_reset_id()))
         ok = sr is not None and sr.kind == "reset_id_ok"
         if ok:
             with self._lock:
