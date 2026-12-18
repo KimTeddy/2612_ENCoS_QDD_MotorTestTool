@@ -55,7 +55,7 @@
 | 프로그램 | ENCoS QDD 모터(EC-A13715-P1-12.67) 테스트 툴. PySide6 GUI + CLI. 사용법은 `README.md`, 설계는 `docs/PLAN.md` |
 | 버전 표기 | `pyproject.toml` 의 `version = "0.1.0"`, `encos/__init__.py` 의 `__version__ = "0.1.0"` (두 곳이 같아야 함) |
 | 빌드 방법 | `tools\build_exe.bat` → `tools\encos.spec` (PyInstaller) → `dist\ENCoSMotor\` |
-| 빌드 결과 | `dist\ENCoSMotor\` 안에 `ENCoSMotor.exe` (GUI, 창 모드), `encos-cli.exe` (콘솔), `_internal\` (라이브러리). 약 160 MB |
+| 빌드 결과 | `dist\ENCoSMotor\` 안에 `ENCoSMotor.exe` (GUI, 창 모드), `encos-cli.exe` (콘솔), `_internal\` (라이브러리), `LICENSE.txt`, `licenses\` (제3자 라이선스 고지). 약 140 MB |
 | 첨부 파일 | `ENCoSMotor-v0.1.0-win64.zip`. zip 안의 최상위 폴더는 `ENCoSMotor\` |
 | 개발 PC 빌드 환경 (참고) | Python 3.12.13, PySide6 6.12.1, pyqtgraph 0.14.0, numpy 2.5.5, pyserial 3.5, PyInstaller 6.22.3 (uv 로 설치) |
 | 검증 범위 | 시뮬레이터(가상 모터)로만 검증. 실제 모터 확인 전이라 pre-release |
@@ -131,9 +131,9 @@ git pull --ff-only
 - **수정된 파일:** `git status --short` 출력이 비어 있어야 합니다. 수정된 파일이 있으면 🛑 사용자에게 보고합니다. 지우거나 stash 하지 않습니다.
 - **pull 실패:** `git pull --ff-only` 가 실패하면 로컬과 원격이 갈라진 것입니다. 🛑 보고합니다.
 
-**기준 커밋 확인:** 매뉴얼 대조 수정 커밋 `d054071` 와 이 문서가 들어 있어야 합니다.
+**기준 커밋 확인:** 매뉴얼 대조 수정 커밋 `0a45535` 와 이 문서가 들어 있어야 합니다.
 ```powershell
-git merge-base --is-ancestor d054071 HEAD; "ancestor-exit=$LASTEXITCODE"
+git merge-base --is-ancestor 0a45535 HEAD; "ancestor-exit=$LASTEXITCODE"
 git rev-parse HEAD origin/main
 git log --oneline -5
 ```
@@ -209,8 +209,9 @@ foreach ($d in "dist\ENCoSMotor\data", "dist\ENCoSMotor\logs") { if (Test-Path $
 Get-ChildItem dist\ENCoSMotor | Select-Object Name
 "{0:N0} MB" -f ((Get-ChildItem dist\ENCoSMotor -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 ```
-- `_internal`, `encos-cli.exe`, `ENCoSMotor.exe` 세 개가 있어야 합니다.
-- 크기는 약 150~180 MB 입니다.
+- `_internal`, `encos-cli.exe`, `ENCoSMotor.exe`, `LICENSE.txt`, `licenses` 다섯 개가 있어야 합니다.
+  - `LICENSE.txt` 와 `licenses\` (제3자 라이선스 고지)는 `tools\encos.spec` 이 빌드 끝에 복사합니다. 없으면 배포하면 안 됩니다.
+- 크기는 약 130~160 MB 입니다 (v0.1.1 참고치: 142 MB).
 
 ---
 
@@ -263,9 +264,12 @@ $list = tar.exe -t -f dist\ENCoSMotor-v0.1.0-win64.zip
 "entries=$($list.Count)"
 $list | Select-String -Pattern '^ENCoSMotor/(ENCoSMotor|encos-cli)\.exe$'
 "logs/data entries: $(@($list | Select-String -Pattern '^ENCoSMotor/(logs|data)/').Count)"
+"license files: $(@($list | Select-String -Pattern '^ENCoSMotor/(LICENSE\.txt|licenses/THIRD_PARTY_NOTICES\.md|licenses/LGPL-3\.0\.txt)$').Count)"
+"virtual keyboard entries: $(@($list | Select-String -Pattern 'VirtualKeyboard' -SimpleMatch).Count)"
 ```
 - `ENCoSMotor/ENCoSMotor.exe`, `ENCoSMotor/encos-cli.exe` 두 줄이 나와야 합니다.
-- 마지막 줄은 `logs/data entries: 0` 이어야 합니다.
+- `logs/data entries: 0`, `license files: 3`, `virtual keyboard entries: 0` 이어야 합니다.
+  - Qt Virtual Keyboard 는 GPL 전용이라 배포에 넣지 않습니다 (`tools\encos.spec` 의 `DROP_BINARIES`). 0 이 아니면 🛑 보고합니다.
 
 **③ 압축을 풀어 실행 확인**
 zip 이 온전한지 풀어서 한 번 실행해 봅니다.
@@ -283,7 +287,7 @@ $p = Start-Process -FilePath "$chk\ENCoSMotor\ENCoSMotor.exe" -ArgumentList "--s
 "{0:N1} MB" -f ((Get-Item dist\ENCoSMotor-v0.1.0-win64.zip).Length / 1MB)
 (Get-FileHash dist\ENCoSMotor-v0.1.0-win64.zip -Algorithm SHA256).Hash
 ```
-- 크기는 약 60~70 MB 입니다 (개발 PC 참고치: 65.5 MB, zip 안 항목 406개). GitHub 첨부 한도가 2 GB 라 문제 없습니다.
+- 크기는 약 50~65 MB 입니다 (v0.1.1 참고치: 57.2 MB, zip 안 항목 405개). GitHub 첨부 한도가 2 GB 라 문제 없습니다.
 - 크기와 해시는 7장과 12장에 씁니다.
 
 ---
@@ -463,6 +467,10 @@ ENCoS QDD 모터 **EC-A13715-P1-12.67** 을 ENCoS USB-CAN 모듈로 구동·시�
   - 버전 조회의 SW/HW 순서: 제조사 MotorTool 에 보이는 버전과 비교해 주세요.
 - **모터 오류:** 모터 오류(과열 등)가 남아 있으면 제어 시작이 거부됩니다.
 - **저장 위치:** 설정은 Windows 사용자 레지스트리에, 로그는 exe 폴더의 `logs\` 에, CSV 는 기본으로 exe 폴더의 `data\` 에 저장됩니다.
+
+## 라이선스
+- 이 프로그램: MIT (zip 안 `LICENSE.txt`)
+- 함께 들어 있는 Qt / Qt for Python(PySide6, LGPL-3.0), Python, NumPy, pyqtgraph, pySerial, colorama 의 라이선스와 소스 위치는 zip 안 `licenses\THIRD_PARTY_NOTICES.md` 에 있습니다.
 
 ## 파일
 | 파일 | 크기 | SHA256 |

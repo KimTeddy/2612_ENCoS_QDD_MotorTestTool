@@ -392,6 +392,15 @@ tests/            pytest (manual example frames + simulator integration tests + 
 
 ---
 
+## 11. License
+
+- The source code is released under the [MIT License](LICENSE) (Copyright (c) 2026 KimTeddy).
+- The Windows release also contains third-party software under its own licenses: Qt and Qt for Python (PySide6) under LGPL-3.0, the Python runtime, NumPy, pyqtgraph, pySerial and colorama.
+  See [licenses/THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md); the same files are included in the release zip.
+- The manufacturer's manual and demo code are not included in this repository.
+
+---
+
 [![English](https://img.shields.io/badge/English-1f6feb?style=for-the-badge)](#encos-qdd-motor-test-tool) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-1f6feb?style=for-the-badge)](#encos-qdd-모터-테스트-툴)
 
 # ENCoS QDD 모터 테스트 툴
@@ -782,3 +791,12 @@ tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 �
 - **화면 캡처**: 화면 배치를 바꾸면 `.venv\Scripts\python -m tools.make_screenshots` 로 `docs/images/en/`, `docs/images/ko/` 를 다시 만들고 커밋합니다.
   가상 모터로 실제 GUI 를 찍고 번호를 그립니다. 그림의 번호와 이 문서(영어판·한국어판)의 ①②… 설명이 짝이므로 위젯을 옮기면 둘 다 확인하세요.
 - **근거 자료**: 매뉴얼 V1.19EAP, 제조사 C/Python 데모는 `자료/` 폴더에 두고 씁니다 (재배포 문제로 저장소에는 없음).
+
+---
+
+## 11. 라이선스
+
+- 소스 코드는 [MIT 라이선스](LICENSE) 입니다 (Copyright (c) 2026 KimTeddy).
+- Windows 배포판에는 각자의 라이선스를 따르는 제3자 소프트웨어가 함께 들어 있습니다: Qt 와 Qt for Python(PySide6, LGPL-3.0), Python 런타임, NumPy, pyqtgraph, pySerial, colorama.
+  자세한 내용은 [licenses/THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md) 를 보세요. 같은 파일이 배포 zip 에도 들어 있습니다.
+- 제조사 매뉴얼과 데모 코드는 이 저장소에 들어 있지 않습니다.

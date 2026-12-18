@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "encos-motor"
-version = "0.1.0"
+version = "0.1.1"
 description = "ENCoS QDD (EC-A13715-P1-12.67) motor driver library + GUI over the ENCoS USB-CAN module"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "licenses/*"]
 requires-python = ">=3.10"
 dependencies = [
     "pyserial>=3.5",

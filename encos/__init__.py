@@ -37,7 +37,7 @@ from .motor import (
 )
 from .transport import SerialTransport, list_ports
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "models",
