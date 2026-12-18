@@ -1,9 +1,405 @@
+[![English](https://img.shields.io/badge/English-1f6feb?style=for-the-badge)](#encos-qdd-motor-test-tool) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-1f6feb?style=for-the-badge)](#encos-qdd-모터-테스트-툴)
+
+# ENCoS QDD Motor Test Tool
+
+A Windows program for driving and testing the ENCoS QDD motor **EC-A13715-P1-12.67** through the ENCoS USB-CAN adapter.
+It works as a GUI, a command-line tool (CLI), and a Python library.
+
+![Main window: servo position plus a sine wave on the virtual motor](docs/images/en/main.png)
+
+With the manufacturer's tool (MotorTool V1.25), the motor stopped and the link looked dead while the window was being resized or moved.
+This program runs communication and control in their own threads, separate from the GUI, so commands keep flowing even when the GUI is busy ([section 8](#8-design-why-it-does-not-drop-out)).
+
+- **Control:** servo position / servo speed / current / torque / force-position modes, waveform generator (sine, square, triangle)
+- **Safety:** E-STOP (Esc / Space, holds speed 0), soft safety limits, control is released when the link drops and the link recovers automatically
+- **Recording:** 1–4 live plots, CSV data recording (1–1000 Hz), raw CAN log
+- **Query / settings / diagnostics:** all parameters, PVT ranges, PID, zero, ID, response rate, RTT, max command gap, LOST count
+- **Other:** English / Korean UI, a virtual motor (SIM) for practicing without hardware
+
+Design notes: [docs/PLAN.md](docs/PLAN.md) · Release procedure: [docs/RELEASE.md](docs/RELEASE.md) (both in Korean)
+
+---
+
+## 1. Installation
+
+### Option A: download a release (no Python needed, recommended)
+1. Download `ENCoSMotor-v<version>-win64.zip` from [Releases](https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases) and unzip it (Windows 10/11, 64-bit).
+2. Run `ENCoSMotor\ENCoSMotor.exe` (GUI) or `encos-cli.exe` (command line).
+3. If a "Windows protected your PC" dialog appears, click **More info → Run anyway**. The exe is not code-signed, which is why Windows warns.
+
+To build it yourself, run `tools\build_exe.bat`. It creates the `dist\ENCoSMotor\` folder (about 160 MB); copy that whole folder to use it.
+
+### Option B: run with Python
+1. Install Python 3.10–3.13 (or [uv](https://docs.astral.sh/uv/)).
+2. Copy this folder (without the `.venv`, `dist` and `build` folders).
+3. Double-click `run_gui.bat`. The first run creates a virtual environment and installs the packages (internet required).
+
+```
+run_gui.bat            normal start
+run_gui.bat --sim      connect to the virtual motor right away (practice without hardware)
+run_cli.bat ports      list serial ports
+```
+
+The exe takes the same options (for example `ENCoSMotor.exe --sim`).
+
+### Preparing the USB-CAN adapter
+- Set the switch on the right side of the adapter to **CAN** (not CAN FD).
+- If no port shows up, install the serial driver that came with the adapter.
+
+---
+
+## 2. Screen layout
+
+![Screen layout: numbered areas](docs/images/en/overview.png)
+
+| No. | Area | What it does |
+|---|---|---|
+| ① | Connection bar | Choose the port and motor ID and connect. An LED shows the link state → [3.1](#31-connecting) |
+| ② | E-STOP | Emergency stop that works at any time (Esc / Space) → [3.4](#34-stop-and-e-stop) |
+| ③ | Motor status | Position, speed, current, temperatures, control mode, error → [3.2](#32-motor-status) |
+| ④ | Control | Mode and setpoints, waveform generator, start / stop → [3.3](#33-control) |
+| ⑤ | Safety limits | Upper limits on the commands the PC sends → [3.5](#35-safety-limits) |
+| ⑥ | Right-hand tabs | Live plot · Data recording · Query / Settings · Diagnostics → [3.6](#36-live-plot) to [3.9](#39-diagnostics) |
+| ⑦ | Display language | English / 한국어 → [3.10](#310-display-language) |
+| ⑧ | Event log | Connection, control start/stop, errors and setting results in time order (warnings in orange, errors in red) |
+| ⑨ | Status bar | Always shows send rate, RTT, response rate, max command gap and LOST count |
+
+---
+
+## 3. Usage
+
+### 3.1 Connecting
+
+![Connection bar](docs/images/en/connection.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Port | COM port of the USB-CAN adapter. **SIM** at the end of the list is the virtual motor. ↻ refreshes the list |
+| ② | Baud | Serial speed between the PC and the adapter (default 115200) |
+| ③ | Model | Motor model. Its PVT ranges are used as defaults |
+| ④ | Motor ID | CAN ID of the motor to control (default 1) |
+| ⑤ | Connect / Disconnect | Disconnecting while the motor is under control first asks whether to stop it (0 A) |
+| ⑥ | Query ID | Queries the ID of the motor on the bus (with only one motor connected) |
+| ⑦ | Link state | Green **Online** means ready. Yellow: Waiting for motor. Red: Motor not responding (LOST) / Serial port error (reconnecting) |
+
+- **If it stays at yellow "Waiting for motor"**, use ⑥ [Query ID] to find the actual ID. A different ID found on the bus is shown in the link state and in the log.
+- After connecting, the program reads the PVT ranges configured in the motor (manual Table 9-1) and applies them to input ranges and scaling.
+
+### 3.2 Motor status
+
+![Motor status](docs/images/en/status.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Position / Speed | Large text in ° and rpm, small text below in rad and rad/s |
+| ② | Phase current / Est. torque / temperatures | Est. torque = phase current × Kt. Motor temperature and MOS (driver) temperature |
+| ③ | Mode / FB age / Error | Mode badge: blue = under control, orange = Hold (HOLD), gray = Idle. FB age is the time since the last feedback. An error is shown on a red background |
+| ④ | Setpoint | The setpoint currently sent to the motor (plus the waveform, if one is added) |
+
+### 3.3 Control
+
+![Control panel](docs/images/en/control.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Mode tabs | Servo position / Servo speed / Current / Torque / Force-position |
+| ② | Setpoints | Inputs for the selected mode (table below) |
+| ③ | Waveform generator | When checked, adds a sine, square or triangle wave to the main setpoint. The amplitude uses the main setpoint's unit. It is computed in the control thread, so it stays smooth regardless of the GUI |
+| ④ | Apply changes immediately | When on, edited values take effect at once while running in the same mode |
+| ⑤ | ▶ Start / Apply | Starts control in the selected mode or applies edited values (**Ctrl+Enter**) |
+| ⑥ | ■ Stop | 0 A, free-running |
+| ⑦ | ⛔ E-STOP | Holds speed at 0 rpm (same as ② at the top, **Esc / Space**) |
+
+| Mode | Inputs | Notes |
+|---|---|---|
+| Servo position | Position setpoint (°), Move speed (rpm), Current limit (A) | [To current position] copies the present position into the setpoint. Setpoints beyond ±180° move multi-turn (the turn count resets on power cycle) |
+| Servo speed | Speed setpoint (rpm, +/− direction), Current limit (A) | Output shaft speed |
+| Current | Current setpoint (A) | ⚠ With no load, the motor accelerates to full speed |
+| Torque | Torque setpoint (Nm) | ⚠ With no load, the motor accelerates to full speed |
+| Force-position | KP, KD, Position setpoint (°), Speed setpoint (rad/s), Feedforward torque (Nm) | No-load reference: KP 15, KD 0.5. Starting with a setpoint more than 15° away from the current position asks for confirmation. See the [warning in 3.5](#35-safety-limits) |
+
+The maximum of each input follows the safety limits (3.5) and the motor's PVT ranges.
+
+### 3.4 Stop and E-STOP
+- **[■ Stop]**: 0 A, free-running.
+- **⛔ E-STOP** (button at the top right, button at the bottom of the control panel, **Esc / Space**): holds the servo speed at 0 rpm (the braking method the manual recommends).
+  - The keys work even while the cursor is in a number field or a confirmation dialog is open while the motor is running. While a dialog is open you cannot click the button with the mouse, so use **Esc**.
+  - In text fields such as a save path, Space types a space, so use **Esc**.
+- When a motor error (overheating and so on) occurs, the program switches to Hold (HOLD) by default ("Action on motor error" in [3.9](#39-diagnostics)).
+- While a motor error is still active, starting is refused. Start again after the error clears.
+
+### 3.5 Safety limits
+
+![Safety limits](docs/images/en/safety.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Max current / torque / speed, HOLD cur. limit | Conservative defaults: 10 A / 20 Nm / 30 rpm. The HOLD current limit (default 20 A) caps the current used while E-STOP holds speed 0 |
+| ② | Position limit | When the position leaves the range, speed / current / torque modes switch to Hold (HOLD) |
+| ③ | Apply | Changes take effect only after you click it. Values beyond the model's limits are clamped automatically |
+
+> [!WARNING]
+> **In force-position mode, the current does not follow the max current limit.**
+> The motor itself computes `current = KP·Δposition + KD·Δspeed + feedforward torque ÷ Kt` (manual 4.1).
+> The safety limits apply only to the position setpoint, speed setpoint and feedforward torque that the PC sends; the current from the KP and KD terms can reach the motor's PVT current range (±220 A).
+> Keep the position setpoint close to the current position and start with a small KP.
+
+### 3.6 Live plot
+
+![Live plot tab](docs/images/en/plot.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Window | 5 / 10 / 30 / 60 / 120 s |
+| ② | Plots | 1–4. The selected data and the number of plots are kept for the next run |
+| ③ | Pause / Show setpoint / Clear | The setpoint is drawn as an orange dashed line |
+| ④ | ▶ Live | Leaves a zoomed or panned view and follows the newest data again |
+| ⑤ | View state | Live / Paused / Frozen, visible width, number of points, feedback rate |
+| ⑥ | ● Record CSV | Starts / stops recording with the settings of the Data recording tab (3.7) |
+| ⑦ | Data selection | Chosen per plot: position (°/rad), speed (rpm/rad/s), phase current, est. torque, position/speed error (setpoint − measured), motor/MOS temperature |
+| ⑧ | Legend | Solid line = measured, orange dashed line = setpoint |
+
+Over a plot, the **mouse wheel zooms the time axis** and **dragging pans it**. The vertical axis fits the visible data automatically.
+- Zooming out shows past data (about 10 minutes at 200 Hz) while still following live data.
+- Zooming in or panning to the left (the past) freezes on that range so you can inspect it. Return with ④ **[▶ Live]**.
+
+### 3.7 Data recording (CSV)
+
+![Data recording tab](docs/images/en/record.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Data to save and column order | Checked items become CSV columns in numbered order from the top. Drag and drop to reorder. A newly checked item goes to the end of the checked group (the last column) |
+| ② | ▲ Up / ▼ Down | Moves the selected item |
+| ③ | Select all / Select none / Defaults | |
+| ④ | Sampling rate | 1–1000 Hz. Each period, the latest values at that moment are saved as one row |
+| ⑤ | Save folder | By default `data\` inside the program folder. [Change…], [Default folder], [Open] |
+| ⑥ | File name / Column order | Preview of the file name and header the current settings will produce |
+| ⑦ | ● Start recording | Turns into **■ Stop recording**. Same as button ⑥ on the Live plot tab |
+
+**File name**: `YYMMDD_HHMM_<sampling rate>Hz_<name1>+<name2>+....csv`
+- Example: `261217_1530_100Hz_t+pos_deg+spd_rpm+cur_A.csv`
+- The time is when recording started. If a file with the same name exists, it is not overwritten; `_2`, `_3` is appended.
+- The first line is the header (names below). Missing values are left empty (for example the position setpoint in servo speed mode).
+
+| Name | Content | Unit |
+|---|---|---|
+| `t` | Time (recording start = 0, actual sampling time) | s |
+| `pos_deg` / `pos_rad` | Position | ° / rad |
+| `spd_rpm` / `spd_rads` | Speed | rpm / rad/s |
+| `cur_A` | Phase current | A |
+| `tq_Nm` | Estimated torque (current × Kt) | Nm |
+| `pos_ref_deg`, `spd_ref_rpm`, `cur_ref_A`, `tq_ref_Nm` | Position / speed / current / torque setpoint (only in the matching mode; in current and torque modes both `cur_ref_A` and `tq_ref_Nm` are filled, converted with Kt) | °, rpm, A, Nm |
+| `temp_motor_C`, `temp_mos_C` | Motor / MOS temperature | °C |
+| `mode` | Control mode number: 0 idle, 1 force-position, 2 servo position, 3 servo speed, 4 current, 5 torque, 6 hold (HOLD) | |
+| `err` | Motor error code (0 = OK) | |
+| `fb_age_ms` | How many ms old the feedback in that row is | ms |
+
+**Choosing the sampling rate**: feedback updates at these rates (with a 200 Hz control rate).
+- Force-position mode: position, speed and current all at about 200 Hz
+- Servo position / servo speed / current / torque modes: position and speed at about 80 Hz each (the reply types alternate)
+- Idle (stopped): about 10 Hz
+
+A sampling rate above these just repeats the same values.
+If the PC stalls for more than one period, the missed samples are skipped rather than written in a burst (they show up as gaps in the `t` column, and the event log records how many).
+
+### 3.8 Query / Settings
+
+![Query / Settings tab](docs/images/en/settings.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Query all parameters | Reads 21 items, from position, speed and current to PVT ranges, version, CAN timeout, PID and encoder |
+| ② | Sync PVT ranges (motor → app) | Reads the motor's PVT ranges and Kt again and applies them (done once automatically on connect) |
+| ③ | Result table | Query results. Values whose reply carries an error flag are shown in red |
+| ④ | ID / zero | Query motor ID on bus, Change ID, Reset ID (→ 1), Set current position as zero (optionally with an offset angle). **Only while the motor is stopped.** The 500 ms wait after these commands is automatic (manual 3.5) |
+| ⑤ | Advanced settings | Check the box to unlock. Acceleration, CAN timeout, Kt, PVT ranges, current/speed/position loop gains and zero offset, each with [Read] / [Write]. Wrong values can make the motor behave dangerously |
+
+### 3.9 Diagnostics
+
+![Diagnostics tab](docs/images/en/diagnostics.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Motor communication statistics | Requests / responses / missed, recent response rate, RTT, **max command gap**, send rate, LOST count and more |
+| ② | Serial statistics | Frames and bytes between the PC and the adapter, checksum errors, bytes discarded by resync, port errors / reconnects |
+| ③ | Reset statistics | |
+| ④ | Control loop settings | Control rate (default 200 Hz), response timeout (20 ms), LOST threshold (300 ms), action on motor error (HOLD, recommended / Disable control (0 A) / Do nothing) |
+| ⑤ | Raw CAN log | Writes every sent and received frame with timestamps to `logs\raw_*.log` |
+| ⑥ | Dropout troubleshooting guide | Same content as [section 5](#5-troubleshooting-dropouts-lost) |
+
+The program log is saved to `logs\encos_gui.log` in the program folder.
+
+### 3.10 Display language
+
+<img src="docs/images/en/language.png" alt="Korean UI" width="720">
+
+- Choose **English / 한국어** with 🌐 at the right end of the right-hand tab bar ([section 2](#2-screen-layout) ⑦). The default is Korean; your choice is kept for the next run.
+- The window switches to the new language right away while staying connected to the motor (window size, inputs, plot settings and a running CSV recording are kept).
+- While the motor is under control (including E-STOP HOLD), the language selector is disabled. Click [■ Stop] first.
+- Lines already in the event log stay in the language they were written in. CLI output and CSV headers are the same in both languages.
+- To choose at startup: `ENCoSMotor.exe --lang en` (or `run_gui.bat --lang en`)
+
+---
+
+## 4. First hardware connection checklist
+
+0. Turn on the motor power (20–57 V, rated 48 V) and wait **at least 5 seconds** before connecting (manual 3.5: driver start-up time).
+1. Connect → check Online → Query / Settings tab **[Query all parameters]**. Check that the PVT ranges match these values:
+   - KP 0–500, KD 0–50, position ±12.5 rad, speed ±18 rad/s, torque ±320, current ±220, Kt 2.5 (manual Table 9-1, EC-A13715-P1-12.67)
+   - **SW/HW version**: check that the order matches the version shown in the manufacturer's MotorTool (the manual is ambiguous).
+2. Test in small steps in this order: current 1 A → servo speed 10 rpm → servo position ±30° → force-position (KP 15, KD 0.5).
+3. While the motor is running, resize, move and minimize the window, and check that the **max command gap** on the Diagnostics tab stays small.
+4. In Advanced settings, write the **acceleration** once with its current value. "Setting 0x01 OK" in the event log means it works.
+   - In manual 9.2.1 the field table (C1, with reply) and the example (C0) disagree, so the program tries C1 then C0 and uses the format that replies.
+5. After 30 minutes of continuous running, check the response rate (≥ 99.9%) and the LOST count (0).
+
+---
+
+## 5. Troubleshooting dropouts (LOST)
+
+Use the numbers on the Diagnostics tab to find the cause.
+
+| Symptom | Cause and what to check |
+|---|---|
+| LOST occurs while the **max command gap** is small and the send rate is normal | The PC keeps sending, so the problem is in the **adapter ↔ motor CAN segment**. Check the **120 Ω termination** (about 60 Ω between CANH and CANL with the power off), wiring and connector contact, and the adapter's CAN/CANFD switch |
+| After recovering from LOST, the position or turn count was reset | The motor rebooted. Check the power supply (voltage drop, regenerative energy). With a lab power supply, a large capacitor is recommended (manual 3.4) |
+| Error code 3 / 4 (overvoltage / undervoltage) | Power supply problem |
+| Checksum errors or resync bytes increase | USB quality between the PC and the adapter (cable, hub) |
+| Port errors / reconnects increase | The USB connection itself drops. Check the Windows USB power-saving settings and the cable |
+
+When a problem reproduces, turn on the **raw CAN log** to record every sent and received frame with timestamps.
+
+---
+
+## 6. Command-line tool (CLI)
+
+```
+run_cli.bat ports                                       list ports
+run_cli.bat --port COM5 id                              query motor ID
+run_cli.bat --port COM5 --id 1 ping --count 500         measure response rate / RTT
+run_cli.bat --port COM5 --id 1 query                    PVT ranges + all parameters
+run_cli.bat --port COM5 --id 1 monitor                  status monitor (does not change the motor state)
+run_cli.bat --port COM5 --id 1 run --mode speed --value 10 --current-limit 5 --duration 5
+run_cli.bat --port COM5 --id 1 run --mode speed --value 0 --duration 1800 --report 10 --raw-log   (30-minute stability test)
+run_cli.bat --port COM5 --id 1 run --mode position --value 30 --duration 5 --csv --csv-rate 200 --csv-fields t,pos_deg,pos_ref_deg,cur_A
+```
+
+- With the exe, use `encos-cli.exe` instead of `run_cli.bat`. To try it without hardware, pass `--sim` instead of `--port COM5`.
+- `run` modes: `position` (deg) / `speed` (rpm) / `current` (A) / `torque` (Nm) / `fph` (deg, `--kp --kd --tff`)
+- `--csv`: CSV recording like the Data recording tab. `--csv-rate` sampling rate (default 100), `--csv-fields` columns and order, `--csv-dir` folder (default `data`)
+- When it finishes or you press Ctrl+C, control is released automatically (0 A).
+- CLI output is in Korean regardless of the GUI language.
+
+---
+
+## 7. Using it as a library
+
+```python
+from encos import Bus, Motor, ServoPosition, ServoSpeed, ForcePosition, SafetyLimits
+import math, time
+
+with Bus("COM5") as bus:
+    m = Motor(bus, motor_id=1, rate_hz=200,
+              safety=SafetyLimits(max_current_a=20, max_torque_nm=50, max_speed_rpm=60))
+    m.start()                       # background control loop (keepalive)
+    while m.link.value != "online":
+        time.sleep(0.05)
+    m.sync_limits()                 # apply the PVT ranges / Kt configured in the motor
+
+    m.enable(ServoPosition(pos_deg=90, speed_rpm=20, current_limit_a=10))
+    time.sleep(3)
+    s = m.snapshot()
+    print(s.position_deg, s.speed_rpm, s.current_a, s.error_text, s.comm.response_rate_recent)
+
+    m.update(ServoPosition(pos_deg=0, speed_rpm=20, current_limit_a=10))   # change the setpoint
+    m.enable(ForcePosition(kp=15, kd=0.5, pos_rad=0.0))                     # switch mode
+    m.disable()                     # 0 A, free-running
+    m.close()
+```
+
+- One-shot commands: `m.query(code)`, `m.query_all()`, `m.set_zero()`, `m.set_id(n)`, `m.set_can_timeout(ms)`, `m.set_acceleration()`, `m.set_speed_pi()` and more
+- Low level: `encos.protocol` (payload encoding/decoding, no I/O), `bus.request(can_id, data, match, timeout)`
+- Developing without hardware: `from encos.simulator import SimTransport; Bus(transport=SimTransport())`
+- CSV recording: `rec = CsvRecorder(m, ["t", "pos_deg", "cur_A"], rate_hz=100, folder="data"); rec.start(); ...; rec.stop()` (`from encos.recorder import CsvRecorder`)
+
+---
+
+## 8. Design: why it does not drop out
+
+**Why the link dropped.** The motor **stops by itself if it receives no control command for 500 ms** (manual 3.5, CAN timeout protection).
+It works in question-and-answer fashion, so no command means no feedback either, and on the PC side it looks as if the adapter ↔ motor link died.
+MotorTool.exe sends control commands and reads the serial port from **timers on the GUI thread**.
+While Windows holds the GUI thread during a window resize or close, sending stops and the 500 ms timeout trips.
+
+**How this program handles it**
+
+| Item | Details |
+|---|---|
+| Communication / control separated from the GUI | A dedicated serial receive thread plus a dedicated control thread (independent of Qt). The GUI only reads the state at 30 Hz |
+| Fixed-rate sending | 200 Hz by default; one command, then wait for its reply (avoids overloading the adapter / bus) |
+| Measured (virtual motor) | 200 Hz while continuously resizing the window, 200 Hz while the GUI is frozen for 2 s (max gap 5.8 ms), 168 Hz with the GUI at 100% CPU (max gap 8 ms) |
+| Dropout detection / recovery | No reply for 300 ms → LOST, control released. When replies return, the link goes back to Online automatically (motion does not resume by itself) |
+| Port errors | On a USB serial error, reconnects automatically every second |
+| Error handling | On a motor error code, switches to HOLD (holds speed 0). A GUI exception does not stop the program or communication |
+| Diagnostics | Response rate, RTT, max command gap, LOST count, checksum errors, raw CAN log |
+
+---
+
+## 9. Protocol notes (differences from the manual and pitfalls)
+
+- Serial frame: `AA | ID_H | ID_L | LEN(=data+5) | DATA | SUM&0xFF`, 115200-8N1. CAN 1 Mbps standard frames.
+- **Typo in the manual**: in the position range example `C0 07 FA 1E 04 E2`, −12.5 rad (−1250) should be `FB 1E`.
+- First byte of query commands: the manual V1.19 example uses `0xE1`, the older demo `0xE0`. If there is no reply, the program switches automatically.
+- Position in Type1 feedback saturates at the PVT range (±12.5 rad ≈ ±716°). Servo modes use Type2 (float, deg).
+- The 500 ms wait after setting zero or the ID is applied automatically.
+- Bugs fixed relative to the manufacturer's Python demo:
+  - Missing byte masking (exception in the servo position command)
+  - Wrong encoding of negative currents
+  - Feedback current interpreted as unsigned
+
+---
+
+## 10. Development
+
+```
+encos/            Core library, no Qt dependency
+  models.py       PVT ranges per model (all models in Table 9-1)
+  protocol.py     CAN command/feedback encoding and decoding (pure functions)
+  framing.py      0xAA serial framing + resynchronizing decoder
+  transport.py    pyserial port
+  bus.py          RX thread, request/reply matching, auto-reconnect, event log
+  motor.py        Control loop, state machine, query/settings API
+  simulator.py    Virtual adapter + motor (fault injection supported)
+  recorder.py     CSV data recording (fixed sampling rate) / raw CAN log
+  i18n.py         Translation: tr("Korean source text") → selected language (i18n_en.py = English library messages)
+encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = English UI translations)
+tools/cli.py      Command-line tool
+tools/i18n_check.py        Finds missing translations
+tools/make_screenshots.py  README screenshots (docs/images/en, docs/images/ko)
+assets/encos.ico  App icon (drawing: encos_gui/icon.py, rebuild: python -m tools.make_icon)
+tools/build_exe.bat, tools/encos.spec   exe build
+tests/            pytest (manual example frames + simulator integration tests + English UI checks)
+```
+
+- **Tests**: `.venv\Scripts\python -m pytest`
+- **Translation**: wrap new UI text in `tr("Korean source text")` and add the English to `encos_gui/i18n_en/*.py` (library messages: `encos/i18n_en.py`).
+  Constants built once at import time are marked with `N_("...")` and passed through `tr()` where they are displayed.
+  `.venv\Scripts\python -m tools.i18n_check` finds missing translations.
+- **Screenshots**: after changing the screen layout, run `.venv\Scripts\python -m tools.make_screenshots` to regenerate `docs/images/en/` and `docs/images/ko/`, then commit them.
+  It captures the real GUI on the virtual motor and draws the numbers. The numbers in the images match the ①②… explanations in this document (both languages), so check both when you move a widget.
+- **Reference material**: the manual V1.19EAP and the manufacturer's C/Python demos are kept in a `자료/` folder (not in the repository for redistribution reasons).
+
+---
+
+[![English](https://img.shields.io/badge/English-1f6feb?style=for-the-badge)](#encos-qdd-motor-test-tool) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-1f6feb?style=for-the-badge)](#encos-qdd-모터-테스트-툴)
+
 # ENCoS QDD 모터 테스트 툴
 
 ENCoS QDD 모터 **EC-A13715-P1-12.67** 을 ENCoS USB-CAN 모듈로 구동하고 시험하는 Windows 프로그램입니다.
 GUI, 명령줄 도구(CLI), 파이썬 라이브러리로 쓸 수 있습니다.
 
-![메인 화면: 가상 모터로 서보 위치 + 사인파를 실행하는 모습](docs/images/main.png)
+![메인 화면: 가상 모터로 서보 위치 + 사인파를 실행하는 모습](docs/images/ko/main.png)
 
 제조사 툴(MotorTool V1.25)은 창 크기를 조절하거나 창을 옮기는 동안 모터가 멈추고 연결이 끊긴 것처럼 보였습니다.
 이 프로그램은 통신과 제어를 화면과 분리한 별도 스레드에서 돌려, 화면이 바빠도 명령이 끊기지 않습니다 ([8장](#8-설계-끊기지-않는-구조)).
@@ -48,7 +444,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ## 2. 화면 구성
 
-![화면 구성: 번호별 영역](docs/images/overview.png)
+![화면 구성: 번호별 영역](docs/images/ko/overview.png)
 
 | 번호 | 영역 | 하는 일 |
 |---|---|---|
@@ -68,7 +464,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.1 연결
 
-![연결 바](docs/images/connection.png)
+![연결 바](docs/images/ko/connection.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -85,7 +481,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.2 모터 상태
 
-![모터 상태](docs/images/status.png)
+![모터 상태](docs/images/ko/status.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -96,7 +492,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.3 제어
 
-![제어 패널](docs/images/control.png)
+![제어 패널](docs/images/ko/control.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -128,7 +524,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.5 안전 제한
 
-![안전 제한](docs/images/safety.png)
+![안전 제한](docs/images/ko/safety.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -144,7 +540,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.6 실시간 그래프
 
-![실시간 그래프 탭](docs/images/plot.png)
+![실시간 그래프 탭](docs/images/ko/plot.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -163,7 +559,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 
 ### 3.7 데이터 기록 (CSV)
 
-![데이터 기록 탭](docs/images/record.png)
+![데이터 기록 탭](docs/images/ko/record.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -203,7 +599,7 @@ PC 가 잠깐 멈춰 한 주기 이상 늦어지면 밀린 샘플은 몰아서 �
 
 ### 3.8 조회 / 설정
 
-![조회 / 설정 탭](docs/images/settings.png)
+![조회 / 설정 탭](docs/images/ko/settings.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -215,7 +611,7 @@ PC 가 잠깐 멈춰 한 주기 이상 늦어지면 밀린 샘플은 몰아서 �
 
 ### 3.9 통신 진단
 
-![통신 진단 탭](docs/images/diagnostics.png)
+![통신 진단 탭](docs/images/ko/diagnostics.png)
 
 | 번호 | 항목 | 설명 |
 |---|---|---|
@@ -230,7 +626,7 @@ PC 가 잠깐 멈춰 한 주기 이상 늦어지면 밀린 샘플은 몰아서 �
 
 ### 3.10 화면 언어
 
-<img src="docs/images/english.png" alt="영어 화면" width="720">
+<img src="docs/images/ko/language.png" alt="영어 화면" width="720">
 
 - 오른쪽 탭 줄 오른쪽 끝의 🌐 ([2장](#2-화면-구성) ⑦)에서 **한국어 / English** 를 고릅니다. 기본은 한국어이고, 고른 언어는 다음 실행 때도 유지됩니다.
 - 바꾸면 모터 연결을 유지한 채 창이 바로 그 언어로 바뀝니다 (창 크기, 입력값, 그래프 설정, 기록 중인 CSV 유지).
@@ -373,7 +769,7 @@ encos/            Qt 비의존 코어 라이브러리
 encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = 화면 영어 번역)
 tools/cli.py      명령줄 도구
 tools/i18n_check.py        번역 누락 검사
-tools/make_screenshots.py  README 화면 캡처 (docs/images/)
+tools/make_screenshots.py  README 화면 캡처 (docs/images/en, docs/images/ko)
 assets/encos.ico  앱 아이콘 (그림: encos_gui/icon.py, 다시 만들기: python -m tools.make_icon)
 tools/build_exe.bat, tools/encos.spec   exe 빌드
 tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 통합 테스트 + 영어 화면 검사)
@@ -383,6 +779,6 @@ tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 �
 - **번역**: 화면 글을 새로 추가할 때는 `tr("한국어 원문")` 으로 감싸고 영어를 `encos_gui/i18n_en/*.py` (라이브러리 메시지는 `encos/i18n_en.py`) 에 넣습니다.
   모듈을 불러올 때 한 번 만들어지는 상수는 `N_("...")` 로 표시하고 화면에 쓰는 곳에서 `tr()` 합니다.
   `.venv\Scripts\python -m tools.i18n_check` 가 빠진 번역을 찾아 줍니다.
-- **화면 캡처**: 화면 배치를 바꾸면 `.venv\Scripts\python -m tools.make_screenshots` 로 `docs/images/` 를 다시 만들고 커밋합니다.
-  가상 모터로 실제 GUI 를 찍고 번호를 그립니다. 그림의 번호와 이 문서의 ①②… 설명이 짝이므로 위젯을 옮기면 둘 다 확인하세요.
+- **화면 캡처**: 화면 배치를 바꾸면 `.venv\Scripts\python -m tools.make_screenshots` 로 `docs/images/en/`, `docs/images/ko/` 를 다시 만들고 커밋합니다.
+  가상 모터로 실제 GUI 를 찍고 번호를 그립니다. 그림의 번호와 이 문서(영어판·한국어판)의 ①②… 설명이 짝이므로 위젯을 옮기면 둘 다 확인하세요.
 - **근거 자료**: 매뉴얼 V1.19EAP, 제조사 C/Python 데모는 `자료/` 폴더에 두고 씁니다 (재배포 문제로 저장소에는 없음).

@@ -1,9 +1,10 @@
-"""README 화면 캡처 생성: docs/images/*.png
+"""README 화면 캡처 생성: docs/images/en/*.png (영어 화면), docs/images/ko/*.png (한국어 화면)
 
     python -m tools.make_screenshots
 
 가상 모터(SIM)에 연결해 사인파 서보 위치 동작을 돌리면서 실제 GUI 를 찍고, 설명할 곳에 번호를 그린다.
 그림의 번호와 README 본문의 ①②… 설명이 짝이다. 화면 배치를 바꾸면 이 명령을 다시 실행하고 결과 파일을 커밋한다.
+language.png 는 다른 언어로 바꾼 화면이다 (en/ 에는 한국어 화면, ko/ 에는 영어 화면).
 
 - 창은 화면에 띄우지 않고 그린다 (모니터 크기와 무관한 고정 크기, 작업 중인 화면을 가리지 않음).
 - 모니터 배율(125% 등)을 상쇄해 100% 크기로, 밝은 테마로 저장한다.
@@ -21,7 +22,8 @@ import time
 from dataclasses import dataclass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, "docs", "images")
+IMAGES_DIR = os.path.join(ROOT, "docs", "images")  # 아래에 언어별 폴더
+LANGS = ("en", "ko")
 
 WIN_W = 1440  # 캡처용 창 폭 (px)
 LOG_H = 170  # 오른쪽 아래 이벤트 로그 높이 (MainWindow.LOG_HEIGHT 와 같게)
@@ -154,8 +156,7 @@ def annotate(pm, marks: list[Mark], pad: int = 6):
     return out
 
 
-def save(pm, name: str) -> None:
-    path = os.path.join(OUT_DIR, name)
+def save(pm, path: str) -> None:
     pm.save(path, "PNG", 0)  # 0 = 가장 높은 압축
     dpr = pm.devicePixelRatio()
     print(f"{os.path.relpath(path, ROOT)}  {round(pm.width() / dpr)}x{round(pm.height() / dpr)}  "
@@ -204,12 +205,12 @@ def layout_window(win, h: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-def shoot() -> list:
-    """GUI 를 찍어 [(파일명, 그림, 번호 목록)] 을 돌려준다 (저장은 연결을 끊은 뒤)."""
+def shoot(lang: str) -> list:
+    """lang 화면으로 GUI 를 찍어 [(파일명, 그림, 번호 목록)] 을 돌려준다 (저장은 연결을 끊은 뒤)."""
     from PySide6.QtCore import QRectF
     from PySide6.QtWidgets import QLabel, QMessageBox
 
-    from encos.i18n import set_language, tr
+    from encos.i18n import LANGUAGES, set_language, tr
     from encos.motor import Link
     from encos_gui.controller import SIM_PORT, MotorController
 
@@ -221,7 +222,7 @@ def shoot() -> list:
         setattr(QMessageBox, name, staticmethod(no_dialog))
 
     shots = []
-    set_language("ko")
+    set_language(lang)
     ctl = MotorController()
     win = make_window(ctl)
     win.record.dir_edit.setText(EXAMPLE_DATA_DIR)
@@ -362,18 +363,19 @@ def shoot() -> list:
         )
     )
 
-    # ---- 영어 화면 (언어를 바꾸면 창을 새로 만드는 MainWindow._rebuild 와 같은 순서)
-    set_language("en")
-    en = make_window(ctl)
-    en._take_state_from(win)
-    en.show()
-    ctl.events.info(tr("화면 언어: {name}", name="English"))
+    # ---- 다른 언어 화면 (언어를 바꾸면 창을 새로 만드는 MainWindow._rebuild 와 같은 순서)
+    other = "en" if lang == "ko" else "ko"
+    set_language(other)
+    ow = make_window(ctl)
+    ow._take_state_from(win)
+    ow.show()
+    ctl.events.info(tr("화면 언어: {name}", name=LANGUAGES[other]))
     m.reset_stats()  # 창을 만드는 동안의 통계는 빼고
     wait(PLOT_FILL_MS)
-    shots.append(("english.png", en.grab(), None))
-    en._replaced = True  # 닫아도 컨트롤러(모터 연결)는 그대로 두도록
-    en.close()
-    set_language("ko")
+    shots.append(("language.png", ow.grab(), None))
+    ow._replaced = True  # 닫아도 컨트롤러(모터 연결)는 그대로 두도록
+    ow.close()
+    set_language(lang)
 
     # ---- 통신 진단 탭 (제어 중 통계)
     dg = win.diag
@@ -466,9 +468,11 @@ def main() -> int:
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # Windows 다크 모드여도 밝은 화면으로
     if sys.platform == "win32":
         app.setFont(QFont("Malgun Gothic", 9))  # encos_gui/app.py 와 같은 글꼴
-    os.makedirs(OUT_DIR, exist_ok=True)
-    for name, pm, marks in shoot():
-        save(annotate(pm, marks) if marks else pm, name)
+    for lang in LANGS:
+        out = os.path.join(IMAGES_DIR, lang)
+        os.makedirs(out, exist_ok=True)
+        for name, pm, marks in shoot(lang):
+            save(annotate(pm, marks) if marks else pm, os.path.join(out, name))
     return 0
 
 
