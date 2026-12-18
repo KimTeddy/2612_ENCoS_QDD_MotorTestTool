@@ -142,14 +142,22 @@ RPM_PER_RAD_S = 60.0 / (2.0 * math.pi)
 
 
 def clamp(x: float, lo: float, hi: float) -> float:
-    if x != x:  # NaN
-        return lo if lo > 0 or hi < 0 else 0.0
+    if x != x:  # NaN → 범위 안에서 0 에 가장 가까운 값
+        return lo if lo > 0 else hi if hi < 0 else 0.0
     return lo if x < lo else hi if x > hi else x
 
 
+def _finite(x: float, name: str) -> float:
+    """명령 값 검사: NaN/무한대는 모터로 보내지 않는다 (매뉴얼 9장: 드라이버는 입력을 제한하지 않음)."""
+    x = float(x)
+    if not math.isfinite(x):
+        raise ValueError(f"{name} must be finite, got {x!r}")
+    return x
+
+
 def float_to_uint(x: float, x_min: float, x_max: float, bits: int) -> int:
-    """제조사 math_ops.c 와 동일 (범위 clamp 후 절삭)."""
-    x = clamp(x, x_min, x_max)
+    """제조사 math_ops.c 와 동일 (범위 clamp 후 절삭). NaN/무한대는 ValueError."""
+    x = clamp(_finite(x, "value"), x_min, x_max)
     span = x_max - x_min
     if span <= 0:
         return 0
@@ -224,9 +232,9 @@ def encode_servo_position(pos_deg: float, speed_rpm: float, current_limit_a: flo
     """
     if not 0 <= ack <= 3:
         raise ValueError("ack must be 0..3")
-    pb = struct.pack(">f", float(pos_deg))
-    spd = max(0, min(0x7FFF, int(round(abs(speed_rpm) * 10))))
-    cur = max(0, min(0xFFF, int(round(abs(current_limit_a) * 10))))
+    pb = struct.pack(">f", _finite(pos_deg, "pos_deg"))
+    spd = max(0, min(0x7FFF, int(round(abs(_finite(speed_rpm, "speed_rpm")) * 10))))
+    cur = max(0, min(0xFFF, int(round(abs(_finite(current_limit_a, "current_limit_a")) * 10))))
     return bytes(
         (
             (Mode.SERVO_POSITION << 5) | (pb[0] >> 3),
@@ -245,8 +253,8 @@ def encode_servo_speed(speed_rpm: float, current_limit_a: float, ack: int = 1) -
     """9.1.3 서보 속도 모드 (7 bytes). speed_rpm: 출력축 rpm(float32), current_limit: ×10 uint16."""
     if not 0 <= ack <= 3:
         raise ValueError("ack must be 0..3")
-    cur = _u16(abs(current_limit_a) * 10)
-    return bytes(((Mode.SERVO_SPEED << 5) | ack,)) + struct.pack(">f", float(speed_rpm)) + _be16(cur)
+    cur = _u16(abs(_finite(current_limit_a, "current_limit_a")) * 10)
+    return bytes(((Mode.SERVO_SPEED << 5) | ack,)) + struct.pack(">f", _finite(speed_rpm, "speed_rpm")) + _be16(cur)
 
 
 def encode_current_torque(value: float, ctrl: int, ack: int = 1) -> bytes:
@@ -255,6 +263,7 @@ def encode_current_torque(value: float, ctrl: int, ack: int = 1) -> bytes:
         raise ValueError("ack must be 0..3")
     if not 0 <= ctrl <= 7:
         raise ValueError("ctrl must be 0..7")
+    value = _finite(value, "value")  # NaN 이 브레이크 '해제(1)' 나 임의 값으로 바뀌지 않게
     if ctrl == CtrlStatus.EM_BRAKE:
         raw = 1 if value else 0
     elif ctrl == CtrlStatus.DAMPING_BRAKE:
@@ -481,7 +490,9 @@ def _decode_query(d: bytes) -> QueryResult | None:
             val = ((d[2] << 8) | d[3]) / 100.0
         elif code == QueryCode.KT and n >= 4:
             val = ((d[2] << 8) | d[3]) / 100.0
-        elif code in (QueryCode.PVT_KP, QueryCode.PVT_KD) and n >= 6:
+        elif code == QueryCode.PVT_KP and n >= 6:  # 10.5: KP_MIN, KP_MAX 모두 uint16
+            val = (((d[2] << 8) | d[3]) / 1.0, ((d[4] << 8) | d[5]) / 1.0)
+        elif code == QueryCode.PVT_KD and n >= 6:  # 10.5: KD_MIN int16, KD_MAX uint16
             val = (_s16(d[2], d[3]) / 1.0, ((d[4] << 8) | d[5]) / 1.0)
         elif code in (QueryCode.PVT_POS, QueryCode.PVT_SPD) and n >= 6:
             val = (_s16(d[2], d[3]) / 100.0, _s16(d[4], d[5]) / 100.0)
@@ -514,15 +525,35 @@ def _decode_query(d: bytes) -> QueryResult | None:
     return QueryResult(code=code, error=err, value=val, raw=bytes(d))
 
 
+# 설정 응답(FF FE) 값이 부호 있는 int16 인 코드. 나머지(가속도, Kt, KP 범위, CAN 타임아웃, PI/PD)는 uint16 (9.2절)
+_SIGNED_ECHO_CODES = frozenset(
+    (
+        ConfigCode.PVT_KD,
+        ConfigCode.PVT_POS,
+        ConfigCode.PVT_SPD,
+        ConfigCode.PVT_TOR,
+        ConfigCode.PVT_CUR,
+        ConfigCode.ZERO_OFFSET,
+    )
+)
+
+
 def _decode_config_echo(d: bytes) -> ConfigResult:
     """'FF FE code values...' 형식의 설정 성공 응답."""
     code = d[2] if len(d) > 2 else -1
     rest = bytes(d[3:])
+    if code in _SIGNED_ECHO_CODES:
+        w = _s16
+    else:
+
+        def w(hi: int, lo: int) -> int:
+            return (hi << 8) | lo
+
     values: tuple = ()
     if len(rest) >= 4:
-        values = (_s16(rest[0], rest[1]), _s16(rest[2], rest[3]))
+        values = (w(rest[0], rest[1]), w(rest[2], rest[3]))
     elif len(rest) >= 2:
-        values = (_s16(rest[0], rest[1]),)
+        values = (w(rest[0], rest[1]),)
     elif len(rest) == 1:
         values = (rest[0],)
     return ConfigResult(code=code, success=True, values=values, raw=bytes(d))

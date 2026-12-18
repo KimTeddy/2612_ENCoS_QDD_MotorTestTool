@@ -209,3 +209,43 @@ def test_all_encoders_produce_bytes():
     assert len(P.encode_servo_speed(-1e6, 1e6, 0)) == 7
     assert len(P.encode_current(-1e6, 0)) == 3
     assert P.encode_current(-1e6, 0) == h("60 80 00")  # int16 최소값으로 clamp
+
+
+# --- 잘못된 입력 (리뷰 2026-12-17) ------------------------------------------------
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_non_finite_commands_rejected(bad):
+    """NaN/무한대는 모터로 보내지 않는다 (서보 위치는 float32 그대로 나가고, 힘-위치는 0 rad 로 바뀌던 문제)."""
+    lim = EC_A13715_P1_12_67.limits
+    with pytest.raises(ValueError):
+        P.encode_servo_position(bad, 10, 5, 1)
+    with pytest.raises(ValueError):
+        P.encode_servo_position(0, bad, 5, 1)
+    with pytest.raises(ValueError):
+        P.encode_servo_speed(bad, 5, 1)
+    with pytest.raises(ValueError):
+        P.encode_force_position(100, 1, bad, 0, 0, lim)
+    with pytest.raises(ValueError):
+        P.encode_current(bad, 1)
+    with pytest.raises(ValueError):
+        P.encode_current_torque(bad, P.CtrlStatus.EM_BRAKE, 1)  # NaN 이 '해제(1)' 로 바뀌지 않게
+
+
+def test_clamp_nan_picks_value_closest_to_zero():
+    assert P.clamp(math.nan, -1, 1) == 0.0
+    assert P.clamp(math.nan, 5, 10) == 5
+    assert P.clamp(math.nan, -10, -5) == -5
+
+
+def test_query_kp_range_is_unsigned():
+    """10.5: KP_MIN/KP_MAX 는 uint16, KD_MIN 은 int16."""
+    lim = PVTLimits()
+    r = P.decode_motor_frame(h("A0 17 9C 40 01 F4"), lim)  # code 23, 40000, 500
+    assert r.value == (40000.0, 500.0)
+    r = P.decode_motor_frame(h("A0 18 FF FF 00 32"), lim)  # code 24, -1, 50
+    assert r.value == (-1.0, 50.0)
+
+
+def test_config_echo_signedness():
+    lim = PVTLimits()
+    assert P.decode_motor_frame(h("FF FE 0B 9C 40"), lim).values == (40000,)  # CAN 타임아웃 uint16
+    assert P.decode_motor_frame(h("FF FE 07 FB 1E 04 E2"), lim).values == (-1250, 1250)  # POS 범위 int16
