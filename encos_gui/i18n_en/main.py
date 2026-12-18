@@ -144,6 +144,8 @@ EN: dict[str, str] = {
     "모터 종료 중 예외: {e!r}": "Exception while closing the motor: {e!r}",
     "포트 닫기 중 예외: {e!r}": "Exception while closing the port: {e!r}",
     "CSV 기록 시작 실패: {e}": "Failed to start CSV recording: {e}",
+    "CSV 파일 쓰기 실패로 기록을 멈춥니다: {err}": "CSV recording stopped because writing the file failed: {err}",
+    "raw 로그 파일 쓰기 실패로 기록을 멈춥니다: {err}": "Raw log stopped because writing the file failed: {err}",
     "CSV 기록 시작 ({rate:g} Hz, {n}개 열: {cols}): {path}": (
         "CSV recording started ({rate:g} Hz, {n} columns: {cols}): {path}"
     ),
@@ -153,6 +155,7 @@ EN: dict[str, str] = {
     "raw CAN 로그 시작: {path}": "Raw CAN log started: {path}",
     "raw CAN 로그 종료: {path} ({n} 프레임)": "Raw CAN log stopped: {path} ({n} frames)",
     # app.py
+    "포트 {port} 가 없습니다. 자동 연결하지 않습니다.": "Port {port} not found. Not connecting automatically.",
     "GUI 예외 (프로그램은 계속 동작): {exc!r} — 자세한 내용 {path}": (
         "GUI exception (the program keeps running): {exc!r} — details in {path}"
     ),

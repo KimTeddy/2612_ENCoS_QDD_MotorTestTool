@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from encos import protocol as P
 from encos.i18n import N_, tr
+from encos.motor import ControlMode
 
 from ..controller import MotorController
 from ..widgets import MUTED, dspin, ispin
@@ -172,6 +173,17 @@ class SettingsPanel(QScrollArea):
         if not self.ctl.run_async(tag, lambda: fn(m)):
             self.ctl.events.warn(tr("'{tag}' 작업이 이미 진행 중입니다.", tag=tag))
 
+    def _idle_motor(self):
+        """모터 상태를 바꾸는 작업용: 연결되어 있고 제어 중이 아닐 때만 모터를 돌려준다.
+
+        확인 창보다 먼저 검사한다. 제어 중에 확인 창(모달)이 뜨면 그동안 비상정지 버튼을 누를 수 없다.
+        """
+        m = self._motor()
+        if m is not None and m.mode != ControlMode.IDLE:
+            QMessageBox.warning(self, tr("작업 불가"), tr("모터가 제어 중입니다. 먼저 정지(비활성)하세요."))
+            return None
+        return m
+
     def _confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self, title, text) == QMessageBox.Yes
 
@@ -180,7 +192,7 @@ class SettingsPanel(QScrollArea):
         self._run("query_all", lambda m: m.query_all())
 
     def _set_id(self) -> None:
-        m = self._motor()
+        m = self._idle_motor()
         if m is None:
             return
         new = self.new_id.value()
@@ -188,10 +200,14 @@ class SettingsPanel(QScrollArea):
             self._run("set_id", lambda m: m.set_id(new))
 
     def _reset_id(self) -> None:
+        if self._idle_motor() is None:
+            return
         if self._confirm(tr("ID 리셋"), tr("버스의 모터 ID 를 1 로 리셋합니다. 계속할까요?")):
             self._run("reset_id", lambda m: m.reset_id())
 
     def _set_zero(self) -> None:
+        if self._idle_motor() is None:
+            return
         off = self.zero_off.value() if self.zero_off_en.isChecked() else None
         if off is None:
             txt = tr("현재 위치를 영점으로 설정합니다.\n모터가 정지해 있어야 합니다. 계속할까요?")
@@ -204,6 +220,8 @@ class SettingsPanel(QScrollArea):
         self._run(f"read:{key}", lambda m: m.query(code))
 
     def _adv_write(self, key: str, label: str, setter) -> None:
+        if self._idle_motor() is None:
+            return
         vals = [s.value() for s in self.adv_spins[key]]
         if not self._confirm(
             tr("모터 설정 변경"), tr("{label} = {vals}\n모터 설정을 변경합니다. 계속할까요?", label=tr(label), vals=vals)
@@ -216,7 +234,10 @@ class SettingsPanel(QScrollArea):
         mine = tag in ("query_all", "query_id", "set_id", "reset_id", "set_zero") or tag.startswith(("read:", "write:"))
         if err:
             if mine or tag == "sync":
-                QMessageBox.warning(self, tr("작업 실패"), f"{tag}: {err}")
+                if self.ctl.connected:
+                    QMessageBox.warning(self, tr("작업 실패"), f"{tag}: {err}")
+                else:  # 연결을 끊어 취소된 작업: 경고 창 없이 로그에만
+                    self.ctl.events.warn(f"{tag}: {err}")
             return
         if tag == "query_all" and isinstance(res, dict):
             self.table.setRowCount(len(res))

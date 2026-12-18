@@ -97,10 +97,15 @@ class ConnectionBar(QWidget):
             if i >= 0:
                 self.port.setCurrentIndex(i)
 
-    def select_port(self, device: str) -> None:
+    def select_port(self, device: str) -> bool:
+        """포트 선택. 목록에 없으면 선택을 바꾸지 않고 False (대소문자 무시: com5 = COM5)."""
         i = self.port.findData(device)
+        if i < 0:
+            want = str(device).upper()
+            i = next((k for k in range(self.port.count()) if str(self.port.itemData(k)).upper() == want), -1)
         if i >= 0:
             self.port.setCurrentIndex(i)
+        return i >= 0
 
     def _toggle(self) -> None:
         if self._connected:

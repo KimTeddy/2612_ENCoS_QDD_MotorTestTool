@@ -14,7 +14,7 @@ EN: dict[str, str] = {
     "오류": "Error",
     "목표값": "Setpoint",
     "상전류 × Kt 로 계산한 추정값": "Estimated from phase current × Kt",
-    "{kind} 진폭 {amp:g} @ {freq:g} Hz": "{kind} amplitude {amp:g} @ {freq:g} Hz",
+    "{kind} 진폭 {amp:g}{unit} @ {freq:g} Hz": "{kind} amplitude {amp:g}{unit} @ {freq:g} Hz",
     # ---------------------------------------------------------------- panels/control.py (mode tabs)
     "현재 위치로": "To current position",
     "목표 위치": "Position setpoint",

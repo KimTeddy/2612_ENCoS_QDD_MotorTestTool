@@ -156,6 +156,12 @@ EN: dict[str, str] = {
     # RECORD_FIELDS 도움말 (help)
     "실제 샘플링 시각": "Actual sampling time",
     "해당 모드가 아니면 빈 칸": "Blank when not in that mode",
+    "전류 모드: 목표 전류, 토크 모드: 목표 토크 ÷ Kt. 그 밖의 모드는 빈 칸": (
+        "Current mode: target current; torque mode: target torque ÷ Kt. Blank in other modes"
+    ),
+    "토크 모드: 목표 토크, 전류 모드: 목표 전류 × Kt. 그 밖의 모드는 빈 칸": (
+        "Torque mode: target torque; current mode: target current × Kt. Blank in other modes"
+    ),
     "0 비활성, 1 힘-위치, 2 서보 위치, 3 서보 속도, 4 전류, 5 토크, 6 정지 유지(HOLD)": (
         "0 idle, 1 force-position, 2 servo position, 3 servo speed, 4 current, 5 torque, 6 hold (HOLD)"
     ),

@@ -6,6 +6,8 @@ import math
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -273,6 +275,7 @@ class ControlPanel(QGroupBox):
         if m is None:
             QMessageBox.information(self, tr("연결 필요"), tr("먼저 모터에 연결하세요."))
             return
+        _commit_focused_spinbox()
         tab = self.current_tab()
         sp = tab.setpoint()
         if isinstance(sp, ForcePosition) and m.mode != ControlMode.FORCE_POSITION and self._last_pos is not None:
@@ -336,6 +339,19 @@ class ControlPanel(QGroupBox):
         online = s.link == Link.ONLINE
         if self.btn_start.isEnabled() != online:
             self.btn_start.setEnabled(online)
+
+
+def _commit_focused_spinbox() -> None:
+    """입력 중인 숫자칸의 글자를 값으로 확정 (화면에 보이는 값 = 보내는 값).
+
+    숫자칸은 입력 도중 값이 바뀌지 않게 해 두었으므로(keyboardTracking off), Ctrl+Enter 로 바로 시작하면
+    확정 전의 예전 값이 나가던 문제가 있었다. 마우스로 [시작]을 누르면 포커스가 옮겨지며 확정된다.
+    """
+    w = QApplication.focusWidget()
+    while w is not None and not isinstance(w, QAbstractSpinBox):
+        w = w.parentWidget()
+    if w is not None:
+        w.interpretText()
 
 
 class SafetyPanel(QGroupBox):

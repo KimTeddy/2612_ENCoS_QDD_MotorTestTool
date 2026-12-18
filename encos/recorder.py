@@ -31,8 +31,12 @@ class _QueueWriter:
         self._thread: threading.Thread | None = None
         self.dropped = 0
         self.written = 0
+        self.error: str | None = None  # 파일 쓰기 실패 메시지 (있으면 쓰기 스레드는 멈춘 것)
 
     def _put(self, item) -> None:
+        if self.error is not None:  # 쓰기가 멈춘 뒤에는 쌓지 않는다
+            self.dropped += 1
+            return
         try:
             self._q.put_nowait(item)
         except queue.Full:
@@ -61,19 +65,28 @@ class _QueueWriter:
         raise NotImplementedError
 
     def _run(self, fh) -> None:
-        with fh:
-            last_flush = time.monotonic()
-            while not (self._stop.is_set() and self._q.empty()):
+        try:
+            with fh:
+                last_flush = time.monotonic()
+                while not (self._stop.is_set() and self._q.empty()):
+                    try:
+                        item = self._q.get(timeout=0.2)
+                    except queue.Empty:
+                        item = None
+                    if item is not None:
+                        self._write(fh, item)
+                        self.written += 1
+                    if time.monotonic() - last_flush > 1.0:
+                        fh.flush()
+                        last_flush = time.monotonic()
+        except Exception as e:  # 디스크 가득 참, USB 메모리 분리 등: 조용히 죽지 않고 알린다
+            self.error = f"{type(e).__name__}: {e}"
+            while True:  # 못 쓴 샘플은 버린 것으로 센다
                 try:
-                    item = self._q.get(timeout=0.2)
+                    self._q.get_nowait()
                 except queue.Empty:
-                    item = None
-                if item is not None:
-                    self._write(fh, item)
-                    self.written += 1
-                if time.monotonic() - last_flush > 1.0:
-                    fh.flush()
-                    last_flush = time.monotonic()
+                    break
+                self.dropped += 1
 
 
 # ---------------------------------------------------------------------------
@@ -110,8 +123,8 @@ RECORD_FIELDS: tuple[RecordField, ...] = (
     RecordField("tq_Nm", N_("추정 토크 (전류 × Kt)"), "Nm", "torque_est_nm"),
     RecordField("pos_ref_deg", N_("목표 위치"), "°", "sp_position_deg", help=N_("해당 모드가 아니면 빈 칸")),
     RecordField("spd_ref_rpm", N_("목표 속도"), "rpm", "sp_speed_rpm", help=N_("해당 모드가 아니면 빈 칸")),
-    RecordField("cur_ref_A", N_("목표 전류"), "A", "sp_current_a", help=N_("해당 모드가 아니면 빈 칸")),
-    RecordField("tq_ref_Nm", N_("목표 토크"), "Nm", "sp_torque_nm", help=N_("해당 모드가 아니면 빈 칸")),
+    RecordField("cur_ref_A", N_("목표 전류"), "A", "sp_current_a", help=N_("전류 모드: 목표 전류, 토크 모드: 목표 토크 ÷ Kt. 그 밖의 모드는 빈 칸")),
+    RecordField("tq_ref_Nm", N_("목표 토크"), "Nm", "sp_torque_nm", help=N_("토크 모드: 목표 토크, 전류 모드: 목표 전류 × Kt. 그 밖의 모드는 빈 칸")),
     RecordField("temp_motor_C", N_("모터 온도"), "°C", "motor_temp_c"),
     RecordField("temp_mos_C", N_("MOS 온도"), "°C", "mos_temp_c"),
     RecordField(

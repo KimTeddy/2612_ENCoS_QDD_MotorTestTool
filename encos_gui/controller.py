@@ -243,6 +243,12 @@ class MotorController(QObject):
 
     # ------------------------------------------------------------ 주기 갱신
     def _tick(self) -> None:
+        if self.csv is not None and self.csv.error is not None:
+            self.events.error(tr("CSV 파일 쓰기 실패로 기록을 멈춥니다: {err}", err=self.csv.error))
+            self.stop_csv()
+        if self.raw is not None and self.raw.error is not None:
+            self.events.error(tr("raw 로그 파일 쓰기 실패로 기록을 멈춥니다: {err}", err=self.raw.error))
+            self.stop_raw()
         evs = self.events.since(self._event_seq)
         if evs:
             self._event_seq = evs[-1].seq

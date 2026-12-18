@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QComboBox,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSplitter,
     QTabWidget,
+    QTextEdit,
     QHBoxLayout,
     QVBoxLayout,
     QWidget,
 )
 
 from encos.i18n import LANGUAGES, get_language, set_language, tr
-from encos.motor import ControlMode, MotorNotReady, MotorSnapshot, SafetyLimits
+from encos.motor import ACTIVE_MODES, ControlMode, MotorNotReady, MotorSnapshot, SafetyLimits
 
 from . import i18n_en  # noqa: F401  (GUI 영어 사전 등록)
 from .controller import MotorController
@@ -32,6 +37,58 @@ from .panels.record import RecordPanel
 from .panels.settings import SettingsPanel
 from .panels.status import StatusPanel
 from .widgets import copy_widget_state
+
+
+def _is_text_input(w) -> bool:
+    """공백(Space)이 글자로 쓰이는 입력칸인지. 숫자 입력칸(스핀박스)은 아니다."""
+    if isinstance(w, (QTextEdit, QPlainTextEdit)):
+        return not w.isReadOnly()
+    if isinstance(w, QLineEdit):
+        return not w.isReadOnly() and not isinstance(w.parentWidget(), QAbstractSpinBox)
+    return False
+
+
+class EstopKeyFilter(QObject):
+    """Esc / Space 비상정지를 앱 전체 키 이벤트에서 직접 받는다.
+
+    QShortcut 으로 두면 (1) 숫자 입력칸에 커서가 있을 때 입력칸이 Space 를 가져가고,
+    (2) 확인 창(모달)이 떠 있으면 단축키가 아예 동작하지 않는다. 둘 다 비상정지가 가장 필요한 순간이다.
+    """
+
+    def __init__(self, win: MainWindow):
+        super().__init__(win)
+        self.win = win
+        # 같은 키 이벤트가 부모 위젯으로 전달될 때마다 필터가 다시 불린다 → 한 번만 처리.
+        # 이벤트 처리가 끝나면(이벤트 루프로 돌아가면) 표시를 지운다.
+        self._handling = False
+
+    def _done(self) -> None:
+        self._handling = False
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() != QEvent.KeyPress:
+            return False
+        key = ev.key()
+        if key not in (Qt.Key_Escape, Qt.Key_Space) or ev.modifiers() & ~Qt.KeypadModifier:
+            return False
+        if MainWindow.current is not self.win:
+            return False
+        app = QApplication.instance()
+        if key == Qt.Key_Space and _is_text_input(app.focusWidget()):
+            return False  # 경로 입력칸 등에서는 공백 입력
+        modal = app.activeModalWidget()
+        m = self.win.ctl.motor
+        moving = m is not None and m.mode in ACTIVE_MODES
+        if modal is not None and not moving:
+            return False  # 정지 상태에서 확인 창을 Esc 로 닫는 것까지 HOLD(모터 잡기)로 만들지 않는다
+        if not self._handling and not ev.isAutoRepeat():
+            self._handling = True
+            QTimer.singleShot(0, self._done)
+            self.win.control.estop()
+        if modal is not None or app.activePopupWidget() is not None:
+            # Esc 는 확인 창/목록도 닫히게 넘기고, Space 는 확인 창의 버튼('예')이 눌리지 않게 막는다
+            return key == Qt.Key_Space
+        return True
 
 
 class MainWindow(QMainWindow):
@@ -152,11 +209,9 @@ class MainWindow(QMainWindow):
         ctl.recordingChanged.connect(self.plot.update_record_button)
         ctl.connectedChanged.connect(self.plot.on_connected_changed)
 
-        # 단축키: 비상정지는 어디서든
-        for key in (Qt.Key_Escape, Qt.Key_Space):
-            sc = QShortcut(QKeySequence(key), self)
-            sc.setContext(Qt.ApplicationShortcut)
-            sc.activated.connect(self.control.estop)
+        # 단축키: 비상정지(Esc/Space)는 어디서든 → 앱 전체 키 필터 (입력칸·확인 창 포함)
+        self._key_filter = EstopKeyFilter(self)
+        QApplication.instance().installEventFilter(self._key_filter)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ApplicationShortcut)
@@ -295,6 +350,12 @@ class MainWindow(QMainWindow):
     def _job_done(self, tag: str, res, err) -> None:
         if tag == "sync" and not err and res is not None:
             self.control.apply_limits(self.ctl.safety, res.limits)
+        if tag.startswith("write:") and not err:
+            # 고급 설정에서 PVT 범위를 쓰면 Motor 가 범위를 다시 읽는다 → 입력칸 범위도 맞춘다
+            # (예전: KP 최대 500 → 100 으로 바꿔도 입력칸은 500 까지 받고, 실제로는 100 으로 잘려 전송)
+            m = self.ctl.motor
+            if m is not None and m.limits_synced:
+                self.control.apply_limits(self.ctl.safety, m.limits)
         if tag == "query_id" and not err:
             if res is None:
                 self.statusBar().showMessage(tr("ID 조회: 응답 없음"), 5000)
@@ -373,17 +434,23 @@ class MainWindow(QMainWindow):
         port = st.value("port")
         if port:
             self.conn.select_port(str(port))
-        baud = st.value("baud")
-        if baud:
-            i = self.conn.baud.findData(int(baud))
-            if i >= 0:
-                self.conn.baud.setCurrentIndex(i)
+        try:  # 저장값이 깨져 있어도(손으로 고친 레지스트리 등) 창은 떠야 한다
+            baud = st.value("baud")
+            if baud:
+                i = self.conn.baud.findData(int(baud))
+                if i >= 0:
+                    self.conn.baud.setCurrentIndex(i)
+        except (TypeError, ValueError):
+            pass
         model = st.value("model")
         if model:
             self.conn.model.setCurrentText(str(model))
-        mid = st.value("motor_id")
-        if mid:
-            self.conn.set_motor_id(int(mid))
+        try:
+            mid = st.value("motor_id")
+            if mid:
+                self.conn.set_motor_id(int(mid))
+        except (TypeError, ValueError):
+            pass
         try:
             types = st.value("plot/types")
             if types:
@@ -444,6 +511,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev) -> None:
         if self._replaced:  # 언어 변경으로 새 창에 자리를 넘김: 저장/종료 처리 없이 닫기만
             self._plot_timer.stop()
+            QApplication.instance().removeEventFilter(self._key_filter)
             ev.accept()
             return
         m = self.ctl.motor
@@ -458,5 +526,6 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self._plot_timer.stop()
+        QApplication.instance().removeEventFilter(self._key_filter)
         self.ctl.shutdown()
         ev.accept()

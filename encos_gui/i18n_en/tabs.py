@@ -58,6 +58,7 @@ EN: dict[str, str] = {
     "모터 설정 변경": "Change motor settings",
     "{label} = {vals}\n모터 설정을 변경합니다. 계속할까요?": "{label} = {vals}\nThis changes the motor settings. Continue?",
     "작업 실패": "Operation failed",
+    "작업 불가": "Not allowed now",
     "실패": "Failed",
     "{tag} 실패 — 로그를 확인하세요.": "{tag} failed — check the log.",
     "{key} 조회 응답 없음": "No response to {key} query",

@@ -12,6 +12,15 @@ from encos.protocol import RPM_PER_RAD_S
 
 from ..widgets import MUTED, ElidedLabel, ValueLabel, fmt
 
+# 파형 진폭의 표시 단위 (목표값 주 필드 단위, 힘-위치는 ° 로 바꿔 표시)
+_WAVE_UNIT = {
+    ControlMode.FORCE_POSITION: "°",
+    ControlMode.SERVO_POSITION: "°",
+    ControlMode.SERVO_SPEED: " rpm",
+    ControlMode.CURRENT: " A",
+    ControlMode.TORQUE: " Nm",
+}
+
 # 상태가 바뀌어도 라벨 높이가 같도록 모든 스타일에 같은 여백/굵기를 준다
 _BADGE = "padding:1px 6px;border-radius:3px;font-weight:bold;"
 
@@ -82,7 +91,8 @@ class StatusPanel(QGroupBox):
             self.err.setStyleSheet(
                 "QLabel{" + _BADGE + ("background:#c62828;color:white}" if s.error else "color:#43a047}")
             )
-        key = (s.mode, id(s.setpoint), s.waveform)
+        # 목표값은 값으로 비교 (frozen dataclass). id() 는 해제된 객체의 번호가 재사용되어 새 값을 놓칠 수 있다.
+        key = (s.mode, s.setpoint, s.waveform)
         if key != self._mode_state:
             self._mode_state = key
             self.mode.setText(tr(MODE_TEXT_KO[s.mode]))
@@ -94,5 +104,10 @@ class StatusPanel(QGroupBox):
             txt = describe_setpoint(s.setpoint)
             if s.waveform is not None:
                 w = s.waveform
-                txt += "  + " + tr("{kind} 진폭 {amp:g} @ {freq:g} Hz", kind=w.kind, amp=w.amplitude, freq=w.frequency_hz)
+                amp, unit = w.amplitude, _WAVE_UNIT.get(s.mode, "")
+                if s.mode == ControlMode.FORCE_POSITION:  # 내부 단위 rad → 입력한 단위(°)로 표시
+                    amp = math.degrees(amp)
+                txt += "  + " + tr(
+                    "{kind} 진폭 {amp:g}{unit} @ {freq:g} Hz", kind=w.kind, amp=round(amp, 4), unit=unit, freq=w.frequency_hz
+                )
             self.sp.set_full_text(txt)

@@ -106,9 +106,12 @@ def main(argv=None) -> int:
         win.conn.select_port(SIM_PORT)
         win.conn._toggle()
     elif args.port:
-        win.conn.select_port(args.port)
-        if args.connect:
-            win.conn._toggle()
+        if win.conn.select_port(args.port):
+            if args.connect:
+                win.conn._toggle()
+        else:
+            # 없는 포트로 자동 연결하면 목록의 다른 포트(또는 SIM)에 붙어 '정상 통신'으로 보일 수 있다
+            ctl.events.error(tr("포트 {port} 가 없습니다. 자동 연결하지 않습니다.", port=args.port))
     win.show()
     if args.quit_after > 0:
         from PySide6.QtCore import QTimer
