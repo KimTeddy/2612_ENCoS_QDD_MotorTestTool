@@ -328,8 +328,11 @@ class CsvRecorder(_QueueWriter):
                 # 정지 요청에 빨리 반응하도록 최대 50 ms 씩 나눠 잔다
                 time.sleep(min(target - now, 0.05))
                 continue
-            behind = int((now - target) / period)
-            if behind:  # 한 주기 이상 늦었으면 밀린 샘플은 건너뜀 (같은 값을 몰아서 쓰지 않음)
+            # 반 주기 이상 늦었으면 그 칸까지 건너뛴다 (밀린 샘플을 몰아서 쓰지 않음).
+            # 거의 한 주기 늦게 깨어난 뒤 다음 샘플을 곧바로 또 찍으면 두 행의 t 가 같아질 수 있어서,
+            # 샘플 간격이 항상 반 주기 이상이 되게 한다.
+            behind = int((now - target) / period + 0.5)
+            if behind:
                 self.skipped += behind
                 k += behind
             try:

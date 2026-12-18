@@ -127,3 +127,48 @@ def test_old_sp_names_still_accepted(rig, tmp_path):
     rec = CsvRecorder(rig, ["t", "sp_pos_deg", "sp_cur_A"], rate_hz=50, folder=str(tmp_path))
     assert rec.header == ["t", "pos_ref_deg", "cur_ref_A"]
     assert "_50Hz_t+pos_ref_deg+cur_ref_A" in rec.path
+
+
+def test_sampler_keeps_half_period_spacing(monkeypatch, tmp_path):
+    """거의 한 주기 늦게 깨어난 직후 다음 샘플을 바로 찍어 t 가 같은 행이 생기던 문제 (1000 Hz).
+
+    가짜 시계로 '한 번은 0.95 주기 늦게, 다음은 제때' 깨어나는 상황을 만든다.
+    """
+    import numpy as np
+
+    from encos import recorder as R
+
+    class FakeTime:
+        def __init__(self):
+            self.t = 0.0
+            self.n = 0
+
+        def perf_counter(self):
+            return self.t
+
+        def monotonic(self):
+            return self.t
+
+        def sleep(self, d):
+            self.t += d + (0.95e-3 if self.n % 2 == 0 else 0.0)
+            self.n += 1
+
+    class FakeMotor:
+        def sample(self):
+            return (0.0,), 0.0
+
+    rec = R.CsvRecorder(FakeMotor(), ["t"], 1000.0, str(tmp_path))
+    monkeypatch.setattr(R, "time", FakeTime())
+    rec._t0 = 0.0
+    times = []
+
+    def put(item):
+        times.append(item[0])
+        if len(times) >= 200:
+            rec._sampling_stop.set()
+
+    monkeypatch.setattr(rec, "_put", put)
+    rec._sample_loop()
+    gaps = np.diff(times)
+    assert gaps.min() >= 0.5e-3 - 1e-9, gaps.min()
+    assert rec.skipped > 0  # 건너뛴 만큼은 기록
