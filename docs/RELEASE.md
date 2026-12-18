@@ -131,9 +131,9 @@ git pull --ff-only
 - **수정된 파일:** `git status --short` 출력이 비어 있어야 합니다. 수정된 파일이 있으면 🛑 사용자에게 보고합니다. 지우거나 stash 하지 않습니다.
 - **pull 실패:** `git pull --ff-only` 가 실패하면 로컬과 원격이 갈라진 것입니다. 🛑 보고합니다.
 
-**기준 커밋 확인:** 매뉴얼 대조 수정 커밋 `08ec312` 와 이 문서가 들어 있어야 합니다.
+**기준 커밋 확인:** 매뉴얼 대조 수정 커밋 `d054071` 와 이 문서가 들어 있어야 합니다.
 ```powershell
-git merge-base --is-ancestor 08ec312 HEAD; "ancestor-exit=$LASTEXITCODE"
+git merge-base --is-ancestor d054071 HEAD; "ancestor-exit=$LASTEXITCODE"
 git rev-parse HEAD origin/main
 git log --oneline -5
 ```
