@@ -233,7 +233,7 @@ def cmd_run(args) -> int:
             if args.wave_amp:
                 amp = math.radians(args.wave_amp) if args.mode == "fph" else args.wave_amp
                 m.set_waveform(Waveform(args.wave, amp, args.wave_freq))
-            print(f"[{MODE_TEXT_KO[m.mode]}] 시작 — Ctrl+C 로 정지")
+            print(f"[{MODE_TEXT_KO[m.mode]}] 시작 - Ctrl+C 로 정지")
             t_end = time.perf_counter() + args.duration
             next_rep = 0.0
             while time.perf_counter() < t_end:
@@ -268,6 +268,10 @@ def cmd_run(args) -> int:
 
 
 def main(argv=None) -> int:
+    # 출력을 파일·파이프로 돌리면 stdout 은 시스템 코드 페이지(한국어 Windows: cp949)를 쓴다.
+    # 거기 없는 문자 하나 때문에 예외가 나서 모터 동작이 중단되지 않게 '?' 로 바꿔 쓴다.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(prog="encos-cli", description="ENCoS 모터 CLI")
     ap.add_argument("--port", help="시리얼 포트 (예: COM5)")
     ap.add_argument("--baud", type=int, default=115200)
