@@ -25,12 +25,21 @@ RPM = P.RPM_PER_RAD_S
 
 
 class SimMotor:
-    def __init__(self, motor_id: int = 1, model: MotorModel = DEFAULT_MODEL, accept_query_byte0=(0xE0, 0xE1)):
+    def __init__(
+        self,
+        motor_id: int = 1,
+        model: MotorModel = DEFAULT_MODEL,
+        accept_query_byte0=(0xE0, 0xE1),
+        accel_reply_byte0=(0xC1,),
+    ):
         self.motor_id = motor_id
         self.limits: PVTLimits = model.limits
         self.kt = model.kt
         self.max_speed_rpm = model.max_speed_rpm or 135.0
         self.accept_query_byte0 = set(accept_query_byte0)
+        # 가속도 설정(9.2.1)을 받아들이고 응답하는 byte0. 기본은 필드 표 해석(C1 만 응답, C0 은 무시).
+        # (0xC0,) 으로 두면 매뉴얼 예제처럼 C0 에 응답하는 펌웨어를 흉내 낸다.
+        self.accel_reply_byte0 = set(accel_reply_byte0)
         self.pos_rad = 0.0  # 출력축 (다회전)
         self.w = 0.0  # rad/s
         self.cur = 0.0
@@ -149,6 +158,8 @@ class SimMotor:
             fb = self.feedback(c.get("ack", 0))
             return [(mid, fb)] if fb else []
         if m == P.Mode.CONFIG:
+            if c["code"] == P.ConfigCode.ACCELERATION and data[0] not in self.accel_reply_byte0:
+                return []  # 9.2.1: 응답 상태가 맞지 않으면 응답 없음, 설정 실패
             return self._handle_config(c["code"], c["payload"])
         if m == P.Mode.QUERY:
             if data[0] not in self.accept_query_byte0:
@@ -253,7 +264,7 @@ class SimMotor:
         if code == Q.MCU_UUID:
             return [bytes((0xA0 | e, code, i + 1)) + self.uuid[4 * i : 4 * i + 4] for i in range(3)]
         if code == Q.VERSION:
-            return [bytes((0xA0 | e, code)) + bytes(self.hw) + bytes(self.sw)]
+            return [bytes((0xA0 | e, code)) + bytes(self.sw) + bytes(self.hw)]  # 10.5: 소프트웨어 먼저
         if code == Q.CAN_TIMEOUT:
             return [P.make_query_u16(e, code, self.can_timeout_ms)]
         if code == Q.CURRENT_PI:

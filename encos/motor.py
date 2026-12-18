@@ -404,6 +404,7 @@ class Motor:
         self.safety = self._clamp_safety(safety or SafetyLimits())
         self.query_byte0 = P.QUERY_BYTE0_DEFAULT
         self._query_byte0_confirmed = False
+        self._accel_ack = 1  # 가속도 설정 byte0 응답 비트 (1 = C1, 0 = C0). set_acceleration 참고
         self.detected_id: int | None = None
 
         self._lock = threading.RLock()
@@ -1103,6 +1104,9 @@ class Motor:
     def configure(self, code: int, payload: bytes, timeout: float = 0.3):
         self._require_idle()
         res = self._run_job(lambda: self._config_now(code, payload, timeout))
+        return self._log_config_result(code, res)
+
+    def _log_config_result(self, code: int, res):
         name = f"0x{code:02X}"
         if res is None:
             self.events.error(tr("설정 {name} 응답 없음 (실패 가능)", name=name))
@@ -1126,8 +1130,20 @@ class Motor:
         r = self.bus.request(mid, payload, match, timeout)
         return None if r is None else P.decode_motor_frame(r.data, self.limits)
 
-    def set_acceleration(self, acc_rad_s2: float):
-        return self.configure(P.ConfigCode.ACCELERATION, P.encode_set_acceleration(acc_rad_s2))
+    def set_acceleration(self, acc_rad_s2: float, timeout: float = 0.3):
+        """가속도 설정 (매뉴얼 9.2.1). 응답 상태 비트를 1(C1)로 먼저 보내고, 응답이 없으면 0(C0, 매뉴얼 예제)으로
+        한 번 더 보낸다. 응답이 온 형식은 기억해 다음부터 먼저 쓴다. 같은 값을 두 번 보내는 것이라 부작용은 없다."""
+        self._require_idle()
+        code = P.ConfigCode.ACCELERATION
+        order = (self._accel_ack, 1 - self._accel_ack)
+        res = None
+        for ack in order:
+            payload = P.encode_set_acceleration(acc_rad_s2, ack)
+            res = self._run_job(lambda p=payload: self._config_now(code, p, timeout))
+            if res is not None:
+                self._accel_ack = ack
+                break
+        return self._log_config_result(code, res)
 
     def set_can_timeout(self, ms: int, allow_zero: bool = False):
         ms = int(round(ms))  # 정수로 바꾼 값으로 검사 (0.4 → 0 이 검사를 빠져나가지 않게)

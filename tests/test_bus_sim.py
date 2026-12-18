@@ -181,6 +181,54 @@ def test_query_prefix_autodetect():
         bus.close()
 
 
+@pytest.mark.parametrize("reply_byte0", [0xC1, 0xC0])
+def test_set_acceleration_finds_reply_format(reply_byte0):
+    """매뉴얼 9.2.1: 필드 표는 C1(응답 상태 1), 예제는 C0. 어느 펌웨어든 설정되고, 응답한 형식을 기억한다."""
+    sim = SimTransport(SimMotor(motor_id=1, accel_reply_byte0=(reply_byte0,)))
+    sent = []
+    handle = sim.motor.handle
+
+    def spy(can_id, data, now):
+        if can_id == 1 and len(data) >= 2 and data[0] >> 5 == P.Mode.CONFIG and data[1] == P.ConfigCode.ACCELERATION:
+            sent.append(data[0])
+        return handle(can_id, data, now)
+
+    sim.motor.handle = spy
+    bus = Bus(transport=sim)
+    bus.open()
+    m = Motor(bus, motor_id=1)
+    m.start()
+    try:
+        assert wait_until(lambda: m.link == Link.ONLINE, 2.0)
+        res = m.set_acceleration(12.5)
+        assert isinstance(res, P.ConfigResult) and res.success and res.values == (1250,)
+        assert sim.motor.accel == pytest.approx(12.5)
+        assert sent == ([0xC1] if reply_byte0 == 0xC1 else [0xC1, 0xC0])
+        sent.clear()
+        assert m.set_acceleration(15.0).success
+        assert sent == [reply_byte0]  # 두 번째부터는 응답한 형식으로 바로
+        assert sim.motor.accel == pytest.approx(15.0)
+    finally:
+        m.close()
+        bus.close()
+
+
+def test_set_acceleration_no_reply_is_reported():
+    sim = SimTransport(SimMotor(motor_id=1, accel_reply_byte0=()))
+    bus = Bus(transport=sim)
+    bus.open()
+    m = Motor(bus, motor_id=1)
+    m.start()
+    try:
+        assert wait_until(lambda: m.link == Link.ONLINE, 2.0)
+        assert m.set_acceleration(10.0) is None
+        assert any("응답 없음" in e.message for e in m.events.since(0))
+        assert sim.motor.accel == pytest.approx(20.0)  # 변경되지 않음
+    finally:
+        m.close()
+        bus.close()
+
+
 def test_wrong_id_is_detected():
     sim = SimTransport(SimMotor(motor_id=5))
     bus = Bus(transport=sim)

@@ -65,7 +65,7 @@ def _fmt_value(v) -> str:
         return " ~ ".join(f"{x:.6g}" if isinstance(x, float) else str(x) for x in v)
     if isinstance(v, dict):
         if "hw" in v:
-            return f"HW {'.'.join(map(str, v['hw']))} / SW {'.'.join(map(str, v['sw']))}"
+            return f"SW {'.'.join(map(str, v['sw']))} / HW {'.'.join(map(str, v['hw']))}"
         return ", ".join(f"{k}={x}" for k, x in v.items())
     if isinstance(v, (bytes, bytearray)):
         return v.hex(" ").upper()

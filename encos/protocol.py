@@ -103,7 +103,7 @@ QUERY_NAMES_KO: dict[int, str] = {
     QueryCode.PVT_TOR: N_("PVT 토크 범위 (Nm)"),
     QueryCode.PVT_CUR: N_("PVT 전류 범위 (A)"),
     QueryCode.MCU_UUID: "MCU UUID",
-    QueryCode.VERSION: N_("HW/SW 버전"),
+    QueryCode.VERSION: N_("SW/HW 버전"),
     QueryCode.CAN_TIMEOUT: N_("CAN 타임아웃 (ms)"),
     QueryCode.CURRENT_PI: N_("전류 루프 KP/KI"),
     QueryCode.SPEED_PI: N_("속도 루프 KP/KI"),
@@ -297,9 +297,17 @@ def _cfg(code: int, payload: bytes, byte0: int = CONFIG_BYTE0) -> bytes:
     return bytes((byte0, code)) + payload
 
 
-def encode_set_acceleration(acc_rad_s2: float) -> bytes:
-    """0~20 rad/s² (×100, 0~2000). 예: 20 -> C0 01 07 D0"""
-    return _cfg(ConfigCode.ACCELERATION, _be16(max(0, min(2000, int(round(acc_rad_s2 * 100))))))
+def encode_set_acceleration(acc_rad_s2: float, ack: int = 1) -> bytes:
+    """0~20 rad/s² (×100, 0~2000). 예: 20 -> C1 01 07 D0 (ack=1), C0 01 07 D0 (ack=0).
+
+    매뉴얼 9.2.1 필드 표: byte0 = 모드(3) | 예약(3) | 응답 상태(2). 응답 상태 1 = 응답 프레임 반환,
+    0 = "응답 없음, 설정 실패". 제조사 C 데모도 0xC0|ack_status. 그런데 같은 절의 예제는 C0 이라
+    펌웨어마다 다를 수 있어, Motor.set_acceleration 은 ack=1 을 먼저 보내고 응답이 없으면 ack=0 으로 다시 보낸다.
+    """
+    if ack not in (0, 1):
+        raise ValueError("ack must be 0 or 1")
+    raw = _be16(max(0, min(2000, int(round(_finite(acc_rad_s2, "acc_rad_s2") * 100)))))
+    return _cfg(ConfigCode.ACCELERATION, raw, CONFIG_BYTE0 | ack)
 
 
 def encode_set_comm_mode(mode: int) -> bytes:
@@ -501,7 +509,9 @@ def _decode_query(d: bytes) -> QueryResult | None:
         elif code == QueryCode.MCU_UUID and n >= 7:
             val = {"packet": d[2], "bytes": bytes(d[3:7])}
         elif code == QueryCode.VERSION and n >= 8:
-            val = {"hw": tuple(d[2:5]), "sw": tuple(d[5:8])}
+            # 10.5 / 9.3: "software and hardware version numbers" — 소프트웨어 3바이트가 먼저.
+            # (표의 두 번째 칸도 "Software" 로 적혀 있으나 오타로 보고 하드웨어로 해석. 실물에서 제조사 툴과 대조 필요)
+            val = {"sw": tuple(d[2:5]), "hw": tuple(d[5:8])}
         elif code == QueryCode.CAN_TIMEOUT and n >= 4:
             val = (d[2] << 8) | d[3]
         elif code == QueryCode.CURRENT_PI and n >= 6:

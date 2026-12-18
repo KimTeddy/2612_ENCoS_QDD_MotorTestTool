@@ -162,7 +162,8 @@ class FphTab(_Tab):
         self.pos = self._add(tr("목표 위치"), dspin(-716, 716, 0.0, 2, 5.0, "°"), self.btn_here)
         self.vel = self._add(tr("목표 속도"), dspin(-3, 3, 0.0, 3, 0.1, "rad/s"))
         self.tff = self._add(tr("전향 토크"), dspin(-20, 20, 0.0, 2, 0.5, "Nm"))
-        self._note(tr("τ = KP·Δ위치 + KD·Δ속도 + 전향토크  (무부하 참고: KP 15, KD 0.5)"))
+        self._note(tr("모터 전류 = KP·Δ위치 + KD·Δ속도 + 전향토크 ÷ Kt  (매뉴얼 4.1, 무부하 참고: KP 15, KD 0.5)"))
+        self._note(tr("안전 제한의 최대 전류는 KP·KD 항에 걸리지 않습니다 (모터 PVT 전류 범위까지 나갈 수 있음)."))
 
     def setpoint(self):
         return ForcePosition(
@@ -358,7 +359,7 @@ class SafetyPanel(QGroupBox):
     safetyApplied = Signal(object)  # SafetyLimits
 
     def __init__(self, ctl: MotorController, parent=None):
-        super().__init__(tr("안전 제한 (소프트 리밋 — 모든 명령에 적용)"), parent)
+        super().__init__(tr("안전 제한 (소프트 리밋)"), parent)
         self.ctl = ctl
         f = QGridLayout(self)
         self.max_cur = dspin(0, 220, 10.0, 1, 1.0, "A")
@@ -388,9 +389,11 @@ class SafetyPanel(QGroupBox):
         f.addWidget(note, 3, 0, 1, 3)
         self.setToolTip(
             tr(
-                "모든 명령에 적용되는 소프트 리밋입니다.\n"
+                "PC가 보내는 명령 값에 적용되는 소프트 리밋입니다.\n"
                 "모델 절대 한계를 넘는 값은 자동으로 잘립니다.\n"
-                "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다."
+                "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다.\n"
+                "힘-위치 모드에서는 목표 위치·목표 속도·전향 토크에만 적용됩니다. KP·KD 항의 전류는 "
+                "모터가 계산하므로 모터 PVT 전류 범위까지 나갈 수 있습니다."
             )
         )
         self.load(ctl.safety)

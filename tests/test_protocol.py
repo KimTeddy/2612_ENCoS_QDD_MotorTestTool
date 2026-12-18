@@ -105,7 +105,8 @@ def test_brake_modes():
 # --- 9.2 설정 명령 -----------------------------------------------------------
 def test_config_commands():
     C = P.ConfigCode
-    assert P.encode_set_acceleration(20.0) == h("C0 01 07 D0")
+    assert P.encode_set_acceleration(20.0) == h("C1 01 07 D0")  # 9.2.1 필드 표: 응답 상태 1
+    assert P.encode_set_acceleration(20.0, ack=0) == h("C0 01 07 D0")  # 9.2.1 예제
     assert P.encode_set_comm_mode(1) == h("C1 02 01")
     assert P.encode_set_kt(2.5) == h("C0 04 00 FA")
     assert P.encode_set_pvt_range(C.PVT_KP, 0, 500) == h("C0 05 00 00 01 F4")
@@ -201,7 +202,7 @@ def test_query_responses():
     r = P.decode_motor_frame(P.make_query_u16(0, P.QueryCode.CAN_TIMEOUT, 500), lim)
     assert r.value == 500
     r = P.decode_motor_frame(h("A0 1E 01 02 03 04 05 06"), lim)
-    assert r.value == {"hw": (1, 2, 3), "sw": (4, 5, 6)}
+    assert r.value == {"sw": (1, 2, 3), "hw": (4, 5, 6)}  # 10.5: 소프트웨어 버전이 먼저
 
 
 def test_all_encoders_produce_bytes():

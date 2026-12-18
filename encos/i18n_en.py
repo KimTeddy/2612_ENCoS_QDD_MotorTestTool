@@ -15,7 +15,7 @@ EN: dict[str, str] = {
     "PVT 속도 범위 (rad/s)": "PVT speed range (rad/s)",
     "PVT 토크 범위 (Nm)": "PVT torque range (Nm)",
     "PVT 전류 범위 (A)": "PVT current range (A)",
-    "HW/SW 버전": "HW/SW version",
+    "SW/HW 버전": "SW/HW version",
     "CAN 타임아웃 (ms)": "CAN timeout (ms)",
     "전류 루프 KP/KI": "Current loop KP/KI",
     "속도 루프 KP/KI": "Speed loop KP/KI",

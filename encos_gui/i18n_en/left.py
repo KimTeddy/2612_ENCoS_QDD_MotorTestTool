@@ -29,8 +29,11 @@ EN: dict[str, str] = {
     "⚠ 무부하에서는 최고 속도까지 가속합니다": "⚠ With no load, the motor accelerates to full speed",
     "목표 토크": "Torque setpoint",
     "전향 토크": "Feedforward torque",
-    "τ = KP·Δ위치 + KD·Δ속도 + 전향토크  (무부하 참고: KP 15, KD 0.5)": (
-        "τ = KP·Δpos + KD·Δspeed + feedforward  (no-load guide: KP 15, KD 0.5)"
+    "모터 전류 = KP·Δ위치 + KD·Δ속도 + 전향토크 ÷ Kt  (매뉴얼 4.1, 무부하 참고: KP 15, KD 0.5)": (
+        "Motor current = KP·Δpos + KD·Δspeed + feedforward ÷ Kt  (manual 4.1, no-load guide: KP 15, KD 0.5)"
+    ),
+    "안전 제한의 최대 전류는 KP·KD 항에 걸리지 않습니다 (모터 PVT 전류 범위까지 나갈 수 있음).": (
+        "The safety max current does not limit the KP·KD terms (they can reach the motor's PVT current range)."
     ),
     # ---------------------------------------------------------------- panels/control.py (control panel)
     "제어": "Control",
@@ -62,7 +65,7 @@ EN: dict[str, str] = {
     "사용자 정지": "stopped by user",
     "사용자 비상정지": "triggered by user",
     # ---------------------------------------------------------------- panels/control.py (safety panel)
-    "안전 제한 (소프트 리밋 — 모든 명령에 적용)": "Safety limits (soft limits — apply to all commands)",
+    "안전 제한 (소프트 리밋)": "Safety limits (soft limits)",
     "위치 제한 사용": "Position limit",
     "최대 전류": "Max current",
     "최대 토크": "Max torque",
@@ -70,12 +73,16 @@ EN: dict[str, str] = {
     "HOLD 전류 제한": "HOLD cur. limit",
     "적용": "Apply",
     "모델 한계 초과 값은 자동으로 잘림": "Values beyond model limits are clamped",
-    "모든 명령에 적용되는 소프트 리밋입니다.\n"
+    "PC가 보내는 명령 값에 적용되는 소프트 리밋입니다.\n"
     "모델 절대 한계를 넘는 값은 자동으로 잘립니다.\n"
-    "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다.": (
-        "Soft limits applied to every command.\n"
+    "위치 제한 초과 시 속도·전류·토크 모드는 HOLD(속도 0 유지)로 전환됩니다.\n"
+    "힘-위치 모드에서는 목표 위치·목표 속도·전향 토크에만 적용됩니다. KP·KD 항의 전류는 "
+    "모터가 계산하므로 모터 PVT 전류 범위까지 나갈 수 있습니다.": (
+        "Soft limits applied to the command values the PC sends.\n"
         "Values beyond the model's absolute limits are clamped automatically.\n"
-        "If the position limit is exceeded, speed/current/torque modes switch to HOLD (hold speed 0)."
+        "If the position limit is exceeded, speed/current/torque modes switch to HOLD (hold speed 0).\n"
+        "In force-position mode they apply only to the target position, target speed and feedforward torque. "
+        "The current from the KP·KD terms is computed by the motor and can reach the motor's PVT current range."
     ),
     "안전 제한 적용: 전류 {cur:g} A, 토크 {tq:g} Nm, 속도 {spd:g} rpm": (
         "Safety limits applied: current {cur:g} A, torque {tq:g} Nm, speed {spd:g} rpm"
