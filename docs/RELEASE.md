@@ -82,7 +82,7 @@ where.exe gh
 | 도구 | 필요 여부 | 없을 때 |
 |---|---|---|
 | git | 필수 | 🛑 사용자 승인 후 `winget install --id Git.Git -e` |
-| uv 또는 Python 3.10~3.13 | 둘 중 하나는 필수. uv 권장 (Python 3.12 도 받아 줌) | 🛑 사용자 승인 후 `winget install --id astral-sh.uv -e` (또는 `winget install --id Python.Python.3.12 -e`) |
+| uv 또는 Python 3.10\~3.13 | 둘 중 하나는 필수. uv 권장 (Python 3.12 도 받아 줌) | 🛑 사용자 승인 후 `winget install --id astral-sh.uv -e` (또는 `winget install --id Python.Python.3.12 -e`) |
 | gh (GitHub CLI) | 릴리스 게시에 필요 | 🛑 사용자 승인 후 `winget install --id GitHub.cli -e`. 쓸 수 없으면 부록 B (웹 업로드) |
 
 - **설치 직후 PATH:** 설치 직후에는 PATH 가 반영되지 않을 수 있습니다. 그러면 새 터미널(또는 LLM 세션 재시작)이 필요합니다.
@@ -201,7 +201,7 @@ foreach ($d in "dist\ENCoSMotor\data", "dist\ENCoSMotor\logs") { if (Test-Path $
 ```powershell
 & .\tools\build_exe.bat; "build-exit=$LASTEXITCODE"
 ```
-- 3~10분 걸릴 수 있습니다. 출력 끝에 `[build] Done: dist\ENCoSMotor\ENCoSMotor.exe` 와 `build-exit=0` 이 나와야 합니다.
+- 3\~10분 걸릴 수 있습니다. 출력 끝에 `[build] Done: dist\ENCoSMotor\ENCoSMotor.exe` 와 `build-exit=0` 이 나와야 합니다.
 - 이 스크립트는 `.venv` 에 PyInstaller 를 설치한 뒤 빌드합니다.
 
 **③ 결과 확인**
@@ -211,7 +211,7 @@ Get-ChildItem dist\ENCoSMotor | Select-Object Name
 ```
 - `_internal`, `encos-cli.exe`, `ENCoSMotor.exe`, `LICENSE.txt`, `licenses` 다섯 개가 있어야 합니다.
   - `LICENSE.txt` 와 `licenses\` (제3자 라이선스 고지)는 `tools\encos.spec` 이 빌드 끝에 복사합니다. 없으면 배포하면 안 됩니다.
-- 크기는 약 130~160 MB 입니다 (v0.1.1 참고치: 142 MB).
+- 크기는 약 130\~160 MB 입니다 (v0.1.1 참고치: 142 MB).
 
 ---
 
@@ -287,7 +287,7 @@ $p = Start-Process -FilePath "$chk\ENCoSMotor\ENCoSMotor.exe" -ArgumentList "--s
 "{0:N1} MB" -f ((Get-Item dist\ENCoSMotor-v0.1.0-win64.zip).Length / 1MB)
 (Get-FileHash dist\ENCoSMotor-v0.1.0-win64.zip -Algorithm SHA256).Hash
 ```
-- 크기는 약 50~65 MB 입니다 (v0.1.1 참고치: 57.2 MB, zip 안 항목 405개). GitHub 첨부 한도가 2 GB 라 문제 없습니다.
+- 크기는 약 50\~65 MB 입니다 (v0.1.1 참고치: 57.2 MB, zip 안 항목 405개). GitHub 첨부 한도가 2 GB 라 문제 없습니다.
 - 크기와 해시는 7장과 12장에 씁니다.
 
 ---
@@ -443,15 +443,15 @@ ENCoS QDD 모터 **EC-A13715-P1-12.67** 을 ENCoS USB-CAN 모듈로 구동·시�
 - **제어:** 서보 위치 / 서보 속도 / 전류 / 토크 / 힘-위치 모드, 파형 발생기(사인·사각·삼각)
 - **정지와 안전:** 비상정지(Esc / Space, 속도 0 유지), 정지(0 A), 소프트 안전 제한(전류·토크·속도·위치)
 - **연결 감시:** 통신 끊김 감지와 자동 복구(모션은 자동 재개하지 않음), USB 포트 오류 시 자동 재연결
-- **기록:** 실시간 그래프(1~4개), CSV 데이터 기록(1~1000 Hz, 항목·순서 선택), raw CAN 로그
+- **기록:** 실시간 그래프(1\~4개), CSV 데이터 기록(1\~1000 Hz, 항목·순서 선택), raw CAN 로그
 - **조회/설정:** 파라미터 조회와 설정(PVT 범위, CAN 타임아웃, PID, 영점, ID)
 - **진단:** 응답률, RTT, 최대 명령 간격, LOST 횟수
 - **기타:** 한국어 / English 화면, 명령줄 도구(`encos-cli.exe`)
 
 ## 처음 연결 시 점검 순서
-1. 모터 전원(20~57 V, 정격 48 V)을 켜고 5초 이상 기다린 뒤 연결합니다.
+1. 모터 전원(20\~57 V, 정격 48 V)을 켜고 5초 이상 기다린 뒤 연결합니다.
 2. 조회/설정 탭에서 [전체 파라미터 조회] 를 누르고 PVT 범위를 확인합니다.
-   - 기대값: KP 0~500, KD 0~50, 토크 ±320 Nm, 전류 ±220 A, Kt 2.5
+   - 기대값: KP 0\~500, KD 0\~50, 토크 ±320 Nm, 전류 ±220 A, Kt 2.5
 3. 전류 1 A → 서보 속도 10 rpm → 서보 위치 ±30° → 힘-위치(KP 15, KD 0.5) 순서로 조금씩 시험합니다.
 4. 동작 중에 창 크기 조절·이동·최소화를 해 보고, 진단 탭의 최대 명령 간격이 작게 유지되는지 확인합니다.
 5. 30분 연속 운전 후 응답률이 99.9% 이상이고 LOST 가 0회인지 확인합니다.
@@ -486,7 +486,7 @@ ENCoS QDD 모터 **EC-A13715-P1-12.67** 을 ENCoS USB-CAN 모듈로 구동·시�
 
 gh 를 설치할 수 없거나 쓸 수 없을 때의 방법입니다.
 
-1. **준비:** 3~7장은 그대로 진행합니다. 9장의 태그 push 는 git 만으로 됩니다.
+1. **준비:** 3\~7장은 그대로 진행합니다. 9장의 태그 push 는 git 만으로 됩니다.
    - git push 인증은 Git for Windows 의 Credential Manager 가 브라우저 로그인 창을 띄웁니다. 로그인은 사용자가 직접 합니다.
 2. **웹 업로드 안내:** 사용자에게 아래 순서를 안내합니다. LLM 은 웹 화면을 조작하지 않습니다.
    1. https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases/new 를 엽니다.
