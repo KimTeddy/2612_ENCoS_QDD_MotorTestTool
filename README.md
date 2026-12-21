@@ -20,6 +20,31 @@ Design notes: [docs/PLAN.md](docs/PLAN.md) · Release procedure: [docs/RELEASE.m
 
 ---
 
+## Real-motor test (2026-12-21)
+
+Screen recordings of a real EC-A13715-P1-12.67 driven through the USB-CAN adapter in **servo speed mode** (real time, trimmed and scaled down; the UI is in Korean).
+So far only servo speed control has been tested on the real motor. Servo position, current, torque and force-position modes have been checked only against the virtual motor.
+
+**Start:** setpoint 5 rpm, current limit 5 A. After [▶ Start / Apply] the measured speed goes straight to about 5 rpm and the position rises at a steady rate.
+
+![Real motor: servo speed control starting at 5 rpm](docs/images/demo/speed_test_start.gif)
+
+**Stop:** [■ Stop] (0 A). The mode changes to Idle and the motor stops; the position holds at 1308.68°.
+
+![Real motor: stopping with the Stop button](docs/images/demo/speed_test_stop.gif)
+
+| Item | Result |
+|---|---|
+| Setpoint / measured speed | 5 rpm / 4.5–5.5 rpm (average 5.0 rpm: 1138.6° in 37.9 s) |
+| Phase current | about 1.2–1.5 A |
+| Run | 37.9 s, 170.11° → 1308.68° (about 3.2 turns) |
+| Communication | send rate about 80–150 Hz, RTT 5.5–7 ms, response rate about 98%, max command gap 77.9 ms, LOST 0 |
+
+On the real motor the send rate stays below the configured 200 Hz because each command waits for its reply (RTT about 7 ms).
+The max command gap stayed far below the 300 ms LOST threshold and the motor's 500 ms CAN timeout.
+
+---
+
 ## 1. Installation
 
 ### Option A: download a release (no Python needed, recommended)
@@ -420,6 +445,31 @@ GUI, 명령줄 도구(CLI), 파이썬 라이브러리로 쓸 수 있습니다.
 - **기타:** 한국어 / English 화면, 하드웨어 없이 연습하는 가상 모터(SIM)
 
 설계 문서: [docs/PLAN.md](docs/PLAN.md) · 배포 절차: [docs/RELEASE.md](docs/RELEASE.md)
+
+---
+
+## 실제 모터 작동 테스트 (2026-12-21)
+
+EC-A13715-P1-12.67 실물을 USB-CAN 모듈로 연결해 **서보 속도 모드**로 돌린 화면 녹화입니다 (실시간 1배속, 앞뒤를 자르고 크기만 줄임).
+실물로 확인한 것은 지금까지 서보 속도 제어뿐입니다. 서보 위치, 전류, 토크, 힘-위치 모드는 가상 모터로만 확인했습니다.
+
+**시작:** 목표 속도 5 rpm, 전류 제한 5 A. [▶ 시작 / 적용] 을 누르면 측정 속도가 바로 약 5 rpm 이 되고 위치가 일정하게 늘어납니다.
+
+![실제 모터: 서보 속도 5 rpm 으로 시작](docs/images/demo/speed_test_start.gif)
+
+**정지:** [■ 정지] (0 A). 제어 모드가 비활성으로 바뀌고 모터가 멈춥니다. 위치는 1308.68° 에서 그대로입니다.
+
+![실제 모터: 정지 버튼으로 멈춤](docs/images/demo/speed_test_stop.gif)
+
+| 항목 | 결과 |
+|---|---|
+| 목표 / 측정 속도 | 5 rpm / 4.5~5.5 rpm (평균 5.0 rpm: 37.9 초 동안 1138.6°) |
+| 상전류 | 약 1.2~1.5 A |
+| 운전 | 37.9 초, 170.11° → 1308.68° (약 3.2 바퀴) |
+| 통신 | 송신 약 80~150 Hz, RTT 5.5~7 ms, 응답률 약 98%, 최대 명령 간격 77.9 ms, LOST 0 |
+
+실물에서는 명령마다 응답을 기다리므로(RTT 약 7 ms) 송신 주기가 설정값 200 Hz 보다 낮습니다.
+최대 명령 간격은 LOST 판정(300 ms)과 모터 CAN 타임아웃(500 ms)보다 훨씬 짧았습니다.
 
 ---
 
