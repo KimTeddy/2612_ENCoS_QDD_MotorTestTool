@@ -7,8 +7,24 @@ dist/
 logs/
 data/
 
+# 도구·편집기·OS 가 만드는 임시 파일
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+*.tmp
+*.bak
+.vscode/
+.idea/
+.claude/settings.local.json
+Thumbs.db
+desktop.ini
+.DS_Store
+
 # 제조사 배포 자료 (용량/재배포 문제로 저장소에서 제외)
 자료/
 
-# 실제 모터 시험 원본 녹화 (용량이 크고 소리가 들어 있음). README 에는 docs/images/demo 의 GIF 만 넣음
+# 실제 모터 시험 녹화 원본
 작동증명/
