@@ -174,6 +174,12 @@ EN: dict[str, str] = {
     "샘플링 주파수는 0 초과 {max_hz:g} Hz 이하여야 합니다.": (
         "Sampling rate must be above 0 and at most {max_hz:g} Hz."
     ),
+    # load_record_csv 오류
+    "첫 줄에 열 이름이 없습니다 (빈 파일이거나 CSV 가 아님).": "The first line has no column names (empty file or not a CSV).",
+    "데이터 행이 없습니다.": "The file has no data rows.",
+    "숫자 데이터가 없습니다. 이 프로그램이 기록한 CSV 인지 확인하세요.": (
+        "No numeric data. Check that this is a CSV recorded by this program."
+    ),
     # ------------------------------------------------------------------ simulator.py
     "SIM (가상 모듈/모터)": "SIM (virtual adapter/motor)",
 }

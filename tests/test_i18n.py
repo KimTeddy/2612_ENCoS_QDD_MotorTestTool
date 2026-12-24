@@ -82,7 +82,8 @@ def _texts(win):
                         out += [(name + ".cell", it.text()), (name + ".cellTip", it.toolTip())]
         if isinstance(w, QPlainTextEdit):
             out.append((name, w.toPlainText()))
-    for sl in win.plot.slots:
+    slots = list(win.plot.slots) + (list(win.viewer.slots) if getattr(win, "viewer", None) else [])
+    for sl in slots:
         for ax in ("left", "bottom"):
             out.append(("axis", sl.plot.getAxis(ax).labelText))
         for _sample, label in sl.legend.items:
@@ -153,6 +154,18 @@ def test_english_gui_has_no_korean(qapp, tmp_path, monkeypatch):
         c.stop()
         _pump(qapp, 0.3)
         found += [t for t in _texts(win) if HANGUL.search(t[1])]
+        # 기록한 파일을 '데이터 보기' 탭에서 열고, 커서 값과 열 선택을 바꿔 본다
+        win.record.btn_view.click()
+        end = time.perf_counter() + 5
+        while win.viewer.data is None and time.perf_counter() < end:
+            _pump(qapp, 0.05)
+        assert win.viewer.data is not None
+        _pump(qapp, 0.3)
+        win.viewer.show_cursor(float(win.viewer.data.x[len(win.viewer.data.x) // 2]))
+        for k in range(win.viewer.slots[0].combo.count()):
+            win.viewer.slots[0].combo.setCurrentIndex(k)
+            _pump(qapp, 0.05)
+            found += [t for t in _texts(win) if HANGUL.search(t[1])]
         uniq = sorted(set(found))
         assert uniq == [], "\n".join(f"{k}: {v[:80]!r}" for k, v in uniq[:40])
     finally:

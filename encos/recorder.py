@@ -14,7 +14,9 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Iterable
+from typing import Callable, Iterable
+
+import numpy as np
 
 from .bus import Bus
 from .framing import CanFrame
@@ -343,6 +345,113 @@ class CsvRecorder(_QueueWriter):
                 self._put((now - t0, row, age))
                 self.samples += 1
             k += 1
+
+
+# ---------------------------------------------------------------------------
+# CSV 읽기 (뷰어)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RecordData:
+    """CSV 파일 하나의 내용. data 는 (행, 열) float 배열, 빈 칸과 숫자가 아닌 칸은 NaN."""
+
+    path: str
+    names: list[str]
+    data: np.ndarray
+    bad_rows: int = 0  # 열 수가 맞지 않아 건너뛴 행 (기록 중 끊긴 마지막 줄 등)
+
+    @property
+    def rows(self) -> int:
+        return len(self.data)
+
+    def column(self, name: str) -> np.ndarray:
+        return self.data[:, self.names.index(name)]
+
+    @property
+    def has_time(self) -> bool:
+        return "t" in self.names
+
+    @property
+    def x(self) -> np.ndarray:
+        """가로축: 't' 열(s)이 있으면 그 값, 없으면 행 번호."""
+        return self.column("t") if self.has_time else np.arange(self.rows, dtype=float)
+
+    @property
+    def duration_s(self) -> float | None:
+        if not self.has_time or self.rows < 2:
+            return None
+        t = self.column("t")
+        return float(np.nanmax(t) - np.nanmin(t))
+
+    @property
+    def rate_hz(self) -> float | None:
+        """샘플 간격의 중앙값으로 본 샘플링 주파수."""
+        if not self.has_time or self.rows < 2:
+            return None
+        dt = np.diff(self.column("t"))
+        dt = dt[np.isfinite(dt) & (dt > 0)]
+        return float(1.0 / np.median(dt)) if len(dt) else None
+
+
+def _num(s: str) -> float:
+    if not s:
+        return math.nan
+    try:
+        return float(s)
+    except ValueError:
+        return math.nan
+
+
+def load_record_csv(
+    path: str, progress: Callable[[float], None] | None = None, chunk_rows: int = 20_000
+) -> RecordData:
+    """CsvRecorder 가 쓴 CSV (또는 첫 줄이 열 이름인 숫자 CSV) 를 읽는다.
+
+    progress 를 주면 읽는 동안 진행률(0~1)을 알린다. 행을 chunk_rows 씩 배열로 바꿔,
+    큰 파일도 한 번에 오래 걸리는 계산이 없게 한다 (통합판에서 제어 스레드가 밀리지 않도록).
+    """
+    size = max(1, os.path.getsize(path))
+    done = 0
+
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+
+        def lines():
+            nonlocal done
+            for line in fh:
+                done += len(line)
+                yield line
+
+        reader = csv.reader(lines())
+        header = next(reader, None)
+        names = [h.strip() for h in header] if header else []
+        if not any(names):
+            raise ValueError(tr("첫 줄에 열 이름이 없습니다 (빈 파일이거나 CSV 가 아님)."))
+        n = len(names)
+        chunks: list[np.ndarray] = []
+        rows: list[list[float]] = []
+        bad = 0
+        for row in reader:
+            if len(row) != n:
+                if any(c.strip() for c in row):  # 빈 줄은 세지 않음
+                    bad += 1
+                continue
+            rows.append([_num(c.strip()) for c in row])
+            if len(rows) >= chunk_rows:
+                chunks.append(np.array(rows, dtype=float))
+                rows = []
+                if progress is not None:
+                    progress(min(1.0, done / size))
+        if rows:
+            chunks.append(np.array(rows, dtype=float))
+    data = np.concatenate(chunks) if chunks else np.empty((0, n))
+    if not len(data):
+        raise ValueError(tr("데이터 행이 없습니다."))
+    if np.isnan(data).all():
+        raise ValueError(tr("숫자 데이터가 없습니다. 이 프로그램이 기록한 CSV 인지 확인하세요."))
+    if progress is not None:
+        progress(1.0)
+    return RecordData(os.path.abspath(path), names, data, bad)
 
 
 class RawFrameLogger(_QueueWriter):

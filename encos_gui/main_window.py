@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -95,10 +99,14 @@ class MainWindow(QMainWindow):
     # 지금 살아 있는 메인 창. 언어를 바꾸면 창을 새로 만들어 바꿔 끼우므로 app.py 는 이것을 참조한다.
     current: MainWindow | None = None
 
-    def __init__(self, ctl: MotorController, restore: bool = True):
-        """restore=False: 설정을 읽지 않음 (언어 변경 시 이전 창에서 상태를 넘겨받음)."""
+    def __init__(self, ctl: MotorController, restore: bool = True, viewer: str = "tab"):
+        """restore=False: 설정을 읽지 않음 (언어 변경 시 이전 창에서 상태를 넘겨받음).
+
+        viewer: 'tab' = CSV 뷰어를 탭으로 넣음 (통합판), 'external' = 따로 실행하는 ENCoSViewer 를 씀 (분리판).
+        """
         super().__init__()
         self.ctl = ctl
+        self.viewer_mode = viewer
         # 설정 저장 위치(레지스트리 HKCU\Software\ENCoS_motor_py). 폴더 이름이 바뀌어도 기존 설정을 쓰도록 그대로 둔다.
         self.settings = QSettings("ENCoS_motor_py", "MotorGUI")
         self.persist_settings = True  # 동작 확인용 실행(--quit-after)에서는 False
@@ -171,6 +179,12 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.record, tr("데이터 기록"))
         self.tabs.addTab(self.settings_panel, tr("조회 / 설정"))
         self.tabs.addTab(self.diag, tr("통신 진단"))
+        self.viewer = None
+        if viewer == "tab":
+            from .panels.viewer import ViewerPanel
+
+            self.viewer = ViewerPanel(start_dir=lambda: ctl.record_dir)
+            self.tabs.addTab(self.viewer, tr("데이터 보기"))
         self.tabs.setCornerWidget(self._lang_box, Qt.TopRightCorner)
         self.log = LogPanel()
         right = QSplitter(Qt.Vertical)
@@ -206,6 +220,7 @@ class MainWindow(QMainWindow):
         self.safety.safetyApplied.connect(lambda s: self.control.apply_limits(s, None))
         self.btn_estop_top.clicked.connect(self.control.estop)
         self.plot.recordToggleRequested.connect(self.record.toggle)
+        self.record.viewRequested.connect(self.open_in_viewer)
         ctl.recordingChanged.connect(self.plot.update_record_button)
         ctl.connectedChanged.connect(self.plot.on_connected_changed)
 
@@ -271,7 +286,7 @@ class MainWindow(QMainWindow):
 
         모터 연결과 제어 루프는 MotorController 에 있으므로 끊기지 않는다.
         """
-        new = MainWindow(self.ctl, restore=False)
+        new = MainWindow(self.ctl, restore=False, viewer=self.viewer_mode)
         new.persist_settings = self.persist_settings
         new._take_state_from(self)
         new.show()
@@ -308,9 +323,33 @@ class MainWindow(QMainWindow):
         ):
             copy_widget_state(a, b)
         self.plot.take_state_from(old.plot)
+        if self.viewer is not None and old.viewer is not None:
+            self.viewer.take_state_from(old.viewer)
         self.tabs.setCurrentIndex(old.tabs.currentIndex())
         self.log.add_events(self.ctl.events.since(0))
         self.plot.update_record_button()
+
+    # ------------------------------------------------------------ CSV 뷰어
+    def open_in_viewer(self, path: str) -> None:
+        """기록한 CSV 를 뷰어로 연다: 통합판은 '데이터 보기' 탭, 분리판은 옆의 ENCoSViewer.exe."""
+        if self.viewer is not None:
+            self.tabs.setCurrentWidget(self.viewer)
+            self.viewer.load(path)
+            return
+        if getattr(sys, "frozen", False):
+            here = os.path.dirname(sys.executable)
+            exe = os.path.join(here, "ENCoSViewer.exe")
+            if not os.path.exists(exe):
+                QMessageBox.warning(self, tr("뷰어 실행"), tr("뷰어 프로그램이 없습니다:\n{path}", path=exe))
+                return
+            cmd, cwd = [exe, path], here
+        else:  # 파이썬으로 실행 중: 같은 파이썬으로 뷰어 모듈을 띄움
+            cmd = [sys.executable, "-m", "encos_gui.viewer_app", path]
+            cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            subprocess.Popen(cmd, cwd=cwd)
+        except OSError as e:
+            QMessageBox.warning(self, tr("뷰어 실행"), tr("뷰어를 실행하지 못했습니다: {e}", e=e))
 
     # ------------------------------------------------------------ 연결
     def _connect(self, port: str, baud: int, motor_id: int, model: str) -> None:

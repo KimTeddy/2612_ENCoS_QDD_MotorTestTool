@@ -22,9 +22,9 @@ def _base_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _setup_logging() -> str:
+def _setup_logging(filename: str = "encos_gui.log") -> str:
     os.makedirs("logs", exist_ok=True)
-    path = os.path.join("logs", "encos_gui.log")
+    path = os.path.join("logs", filename)
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     fh = logging.handlers.RotatingFileHandler(path, maxBytes=2_000_000, backupCount=5, encoding="utf-8")
@@ -37,7 +37,8 @@ def _setup_logging() -> str:
     return path
 
 
-def main(argv=None) -> int:
+def main(argv=None, viewer: str = "tab") -> int:
+    """viewer: 'tab' = CSV 뷰어를 탭으로 넣음 (통합판), 'external' = 따로 실행하는 ENCoSViewer 를 씀 (분리판)."""
     ap = argparse.ArgumentParser(description="ENCoS 모터 GUI")
     ap.add_argument("--sim", action="store_true", help="가상 모터로 바로 연결")
     ap.add_argument("--port", help="시작 시 선택할 포트 (예: COM5)")
@@ -99,7 +100,7 @@ def main(argv=None) -> int:
     sys.excepthook = excepthook
     threading.excepthook = thread_excepthook
 
-    win = MainWindow(ctl)
+    win = MainWindow(ctl, viewer=viewer)
     if args.id:
         win.conn.set_motor_id(args.id)
     if args.sim:

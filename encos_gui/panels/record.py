@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, QUrl
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -56,6 +56,8 @@ def fmt_elapsed(sec: float) -> str:
 
 
 class RecordPanel(QScrollArea):
+    viewRequested = Signal(str)  # [뷰어로 열기]: 마지막으로 기록한 CSV 경로
+
     def __init__(self, ctl: MotorController, parent=None):
         super().__init__(parent)
         self.ctl = ctl
@@ -167,6 +169,9 @@ class RecordPanel(QScrollArea):
         self.btn_rec = QPushButton(tr("● 기록 시작"))
         self.btn_rec.clicked.connect(self.toggle)
         row.addWidget(self.btn_rec)
+        self.btn_view = QPushButton(tr("뷰어로 열기"))
+        self.btn_view.clicked.connect(lambda: self.viewRequested.emit(self.ctl.last_csv_path or ""))
+        row.addWidget(self.btn_view)
         self.status = QLabel("")
         row.addWidget(self.status, 1)
         gl.addLayout(row, 2, 0, 1, 2)
@@ -284,6 +289,14 @@ class RecordPanel(QScrollArea):
         self.btn_up.setEnabled(not rec and r > 0)
         self.btn_down.setEnabled(not rec and 0 <= r < self.list.count() - 1)
         self.btn_rec.setEnabled(rec or (self.ctl.connected and bool(self.fields())))
+        last = self.ctl.last_csv_path
+        can_view = not rec and bool(last) and os.path.exists(last)
+        self.btn_view.setEnabled(can_view)
+        self.btn_view.setToolTip(
+            tr("마지막으로 기록한 파일을 뷰어로 엽니다: {name}", name=os.path.basename(last))
+            if can_view
+            else tr("기록을 마치면 그 파일을 뷰어로 열 수 있습니다.")
+        )
 
     def _update_preview(self) -> None:
         c = self.ctl.csv

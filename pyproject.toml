@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "encos-motor"
-version = "0.1.1"
+version = "0.2.0"
 description = "ENCoS QDD (EC-A13715-P1-12.67) motor driver library + GUI over the ENCoS USB-CAN module"
 readme = "README.md"
 license = "MIT"
@@ -26,9 +26,10 @@ encos-cli = "tools.cli:main"
 
 [project.gui-scripts]
 encos-gui = "encos_gui.app:main"
+encos-viewer = "encos_gui.viewer_app:main"
 
 [tool.setuptools]
-packages = ["encos", "encos_gui", "encos_gui.panels", "tools"]
+packages = ["encos", "encos_gui", "encos_gui.panels", "encos_gui.i18n_en", "tools"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

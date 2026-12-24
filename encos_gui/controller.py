@@ -43,6 +43,7 @@ class MotorController(QObject):
         self._prev_link: Link | None = None
         self._synced_once = False
         self.csv: CsvRecorder | None = None
+        self.last_csv_path: str | None = None  # 마지막으로 기록을 끝낸 CSV ([뷰어로 열기])
         self.raw: RawFrameLogger | None = None
         # 연결 전에 설정해 둘 수 있는 값
         self.safety = SafetyLimits()
@@ -208,6 +209,7 @@ class MotorController(QObject):
         if self.csv is not None:
             rec, self.csv = self.csv, None
             rec.stop()
+            self.last_csv_path = rec.path
             extra = []
             if rec.skipped:
                 extra.append(tr("지연으로 건너뛴 샘플 {n}", n=rec.skipped))
