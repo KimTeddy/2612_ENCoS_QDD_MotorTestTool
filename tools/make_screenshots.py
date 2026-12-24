@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 
@@ -212,6 +214,7 @@ def shoot(lang: str) -> list:
 
     from encos.i18n import LANGUAGES, set_language, tr
     from encos.motor import Link
+    from encos.recorder import DEFAULT_RECORD_FIELDS, CsvRecorder, load_record_csv
     from encos_gui.controller import SIM_PORT, MotorController
 
     # 확인 창이 뜨면 스크립트가 멈춘 채 기다리게 되므로, 뜨는 즉시 실패로 끝낸다
@@ -246,6 +249,10 @@ def shoot(lang: str) -> list:
     c.wave_amp.setValue(60.0)
     c.wave_freq.setValue(0.3)
     c.start()
+    # 뷰어 화면용 CSV (기록 버튼은 쓰지 않음: 그래프 탭의 버튼이 '기록 중' 으로 찍히지 않게)
+    csv_dir = tempfile.mkdtemp(prefix="encos_shots_")
+    rec = CsvRecorder(m, DEFAULT_RECORD_FIELDS, 100, csv_dir)
+    rec.start()
     wait(PLOT_FILL_MS)
 
     # ---- 전체 화면
@@ -363,6 +370,9 @@ def shoot(lang: str) -> list:
         )
     )
 
+    rec.stop()
+    ctl.last_csv_path = rec.path  # 데이터 기록 탭의 [뷰어로 열기] 가 켜진 모습
+
     # ---- 다른 언어 화면 (언어를 바꾸면 창을 새로 만드는 MainWindow._rebuild 와 같은 순서)
     other = "en" if lang == "ko" else "ko"
     set_language(other)
@@ -428,6 +438,7 @@ def shoot(lang: str) -> list:
     rc = win.record
     win.tabs.setCurrentWidget(rc)
     rc.list.setCurrentRow(1)  # ▲▼ 버튼이 켜진 모습
+    rc._update_buttons()
     fit_page(win, rc)
     shots.append(
         (
@@ -440,7 +451,34 @@ def shoot(lang: str) -> list:
                 Mark(4, rect_of(rc.rate, rc), "r"),
                 Mark(5, union(rc, rc.dir_edit, rc.btn_open), "r"),
                 Mark(6, union(rc, rc.preview, rc.cols), "r"),
-                Mark(7, rect_of(rc.btn_rec, rc), "r"),
+                Mark(7, rect_of(rc.btn_rec, rc), "b"),
+                Mark(8, rect_of(rc.btn_view, rc), "b"),
+            ],
+        )
+    )
+
+    # ---- 데이터 보기 탭 (위에서 기록한 CSV)
+    vw = win.viewer
+    layout_window(win, default_height(win))
+    win.tabs.setCurrentWidget(vw)
+    vw.set_data(load_record_csv(rec.path))
+    wait(300)
+    xs = vw.data.x
+    vw.show_cursor(float(xs[len(xs) * 2 // 3]))
+    wait(400)  # 보이는 구간 통계가 계산될 때까지
+    v0 = vw.slots[0]
+    shots.append(
+        (
+            "viewer.png",
+            vw.grab(),
+            [
+                Mark(1, rect_of(vw.btn_open, vw), "t"),
+                Mark(2, rect_of(vw.file_label, vw), "t"),
+                Mark(3, rect_of(vw.info, vw), "t"),
+                Mark(4, union(vw, vw.count, vw.show_ref, vw.btn_fit), "t"),
+                Mark(5, rect_of(v0.combo, vw), "r"),
+                Mark(6, rect_of(v0.cursor_label, vw), "b"),
+                Mark(7, rect_of(v0.stats, vw), "b"),
             ],
         )
     )
@@ -448,6 +486,7 @@ def shoot(lang: str) -> list:
     win._replaced = True
     win.close()
     ctl.shutdown()
+    shutil.rmtree(csv_dir, ignore_errors=True)
     return shots
 
 

@@ -58,7 +58,7 @@ KP 0\~500, **KD 0\~50**, SPD ±18 rad/s, POS ±12.5 rad, **TOR ±320 Nm**, **CUR
 
 ```
 2612_ENCoS_QDD_MotorTestTool/   (2026-12 폴더 이름 변경, 이전: ENCoS_motor_py)
-├─ pyproject.toml / requirements.txt / README.md / run_gui.bat / run_cli.bat
+├─ pyproject.toml / requirements.txt / README.md / run_gui.bat / run_cli.bat / run_viewer.bat
 ├─ docs/PLAN.md                 ← 이 계획서 사본 (구현 1단계에서 저장)
 ├─ encos/                       ← Qt 비의존 코어 라이브러리
 │  ├─ models.py      MotorModel(dataclass) + EC_A13715_P1_12_67 프리셋 (Table 9-1 전 모델 포함)
@@ -68,12 +68,12 @@ KP 0\~500, **KD 0\~50**, SPD ±18 rad/s, POS ±12.5 rad, **TOR ±320 Nm**, **CUR
 │  ├─ bus.py         BusWorker: RX 스레드 + 제어 스레드, 요청/응답 매칭, 통계, raw 로그
 │  ├─ motor.py       Motor API: 모드 명령, 조회/설정, 상태 머신, keepalive 루프
 │  ├─ simulator.py   가상 모듈+모터 (하드웨어 없이 테스트/데모, 장애 주입 가능)
-│  └─ recorder.py    CSV 데이터 기록, raw 프레임 로그(회전 파일)
+│  └─ recorder.py    CSV 데이터 기록과 읽기(load_record_csv, 뷰어용), raw 프레임 로그(회전 파일)
 ├─ encos_gui/                   ← PySide6 + pyqtgraph GUI
-│  ├─ app.py (진입점, --sim 옵션), main_window.py
-│  └─ panels/ connection, status, control(모드 탭), plot, query_settings, log
+│  ├─ app.py (진입점, --sim 옵션), main_window.py, viewer_app.py (CSV 뷰어 단독 실행 = ENCoSViewer)
+│  └─ panels/ connection, status, control(모드 탭), plot, query_settings, log, viewer(CSV 뷰어)
 ├─ tools/cli.py                 ← 포트 스캔, ID 조회, ping, 전체 조회, 모니터, 간단 조그
-├─ tools/build_exe.bat          ← (선택) PyInstaller로 단일 폴더 exe 생성
+├─ tools/build_exe.bat          ← PyInstaller로 exe 폴더 생성 (통합판: 뷰어 탭 포함 / 분리판: ENCoSViewer.exe 따로)
 └─ tests/  test_protocol.py, test_framing.py, test_bus_sim.py
 ```
 

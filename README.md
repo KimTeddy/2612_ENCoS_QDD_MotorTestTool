@@ -13,6 +13,7 @@ This program runs communication and control in their own threads, separate from 
 - **Control:** servo position / servo speed / current / torque / force-position modes, waveform generator (sine, square, triangle)
 - **Safety:** E-STOP (Esc / Space, holds speed 0), soft safety limits, control is released when the link drops and the link recovers automatically
 - **Recording:** 1–4 live plots, CSV data recording (1–1000 Hz), raw CAN log
+- **CSV viewer:** open recorded files and inspect them with zoom, cursor values and min / max / mean, built in or as a separate `ENCoSViewer.exe`
 - **Query / settings / diagnostics:** all parameters, PVT ranges, PID, zero, ID, response rate, RTT, max command gap, LOST count
 - **Other:** English / Korean UI, a virtual motor (SIM) for practicing without hardware
 
@@ -48,11 +49,17 @@ The max command gap stayed far below the 300 ms LOST threshold and the motor's 5
 ## 1. Installation
 
 ### Option A: download a release (no Python needed, recommended)
-1. Download `ENCoSMotor-v<version>-win64.zip` from [Releases](https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases) and unzip it (Windows 10/11, 64-bit).
-2. Run `ENCoSMotor\ENCoSMotor.exe` (GUI) or `encos-cli.exe` (command line).
+1. From [Releases](https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases), download one of the two zips and unzip it (Windows 10/11, 64-bit).
+
+   | File | Contents | Pick it if |
+   |---|---|---|
+   | `ENCoSMotor-v<version>-win64-integrated.zip` | `ENCoSMotor.exe` with the CSV viewer as a tab, `encos-cli.exe` | You want one program for running the motor and viewing data (recommended) |
+   | `ENCoSMotor-v<version>-win64-separate.zip` | `ENCoSMotor.exe` without the viewer tab, a separate `ENCoSViewer.exe`, `encos-cli.exe` | You want the viewer as its own program, for example to look at data in its own window or on another PC |
+
+2. Run `ENCoSMotor\ENCoSMotor.exe` (GUI), `ENCoSViewer.exe` (CSV viewer, separate build only) or `encos-cli.exe` (command line).
 3. If a "Windows protected your PC" dialog appears, click **More info → Run anyway**. The exe is not code-signed, which is why Windows warns.
 
-To build it yourself, run `tools\build_exe.bat`. It creates the `dist\ENCoSMotor\` folder (about 160 MB); copy that whole folder to use it.
+To build it yourself, run `tools\build_exe.bat`. It creates `dist\integrated\ENCoSMotor\` and `dist\separate\ENCoSMotor\` (about 145 MB each); copy a whole `ENCoSMotor` folder to use it.
 
 ### Option B: run with Python
 1. Install Python 3.10–3.13 (or [uv](https://docs.astral.sh/uv/)).
@@ -63,6 +70,7 @@ To build it yourself, run `tools\build_exe.bat`. It creates the `dist\ENCoSMotor
 run_gui.bat            normal start
 run_gui.bat --sim      connect to the virtual motor right away (practice without hardware)
 run_cli.bat ports      list serial ports
+run_viewer.bat         CSV viewer (you can drop a CSV file onto it)
 ```
 
 The exe takes the same options (for example `ENCoSMotor.exe --sim`).
@@ -84,7 +92,7 @@ The exe takes the same options (for example `ENCoSMotor.exe --sim`).
 | ③ | Motor status | Position, speed, current, temperatures, control mode, error → [3.2](#32-motor-status) |
 | ④ | Control | Mode and setpoints, waveform generator, start / stop → [3.3](#33-control) |
 | ⑤ | Safety limits | Upper limits on the commands the PC sends → [3.5](#35-safety-limits) |
-| ⑥ | Right-hand tabs | Live plot · Data recording · Query / Settings · Diagnostics → [3.6](#36-live-plot) to [3.9](#39-diagnostics) |
+| ⑥ | Right-hand tabs | Live plot · Data recording · Query / Settings · Diagnostics · Data viewer (integrated build) → [3.6](#36-live-plot) to [3.9](#39-diagnostics), [3.11](#311-csv-viewer) |
 | ⑦ | Display language | English / 한국어 → [3.10](#310-display-language) |
 | ⑧ | Event log | Connection, control start/stop, errors and setting results in time order (warnings in orange, errors in red) |
 | ⑨ | Status bar | Always shows send rate, RTT, response rate, max command gap and LOST count |
@@ -201,6 +209,7 @@ Over a plot, the **mouse wheel zooms the time axis** and **dragging pans it**. T
 | ⑤ | Save folder | By default `data\` inside the program folder. [Change…], [Default folder], [Open] |
 | ⑥ | File name / Column order | Preview of the file name and header the current settings will produce |
 | ⑦ | ● Start recording | Turns into **■ Stop recording**. Same as button ⑥ on the Live plot tab |
+| ⑧ | Open in viewer | Opens the last recorded file in the CSV viewer: the Data viewer tab (integrated build) or `ENCoSViewer.exe` (separate build) → [3.11](#311-csv-viewer) |
 
 **File name**: `YYMMDD_HHMM_<sampling rate>Hz_<name1>+<name2>+....csv`
 - Example: `261217_1530_100Hz_t+pos_deg+spd_rpm+cur_A.csv`
@@ -264,6 +273,26 @@ The program log is saved to `logs\encos_gui.log` in the program folder.
 - While the motor is under control (including E-STOP HOLD), the language selector is disabled. Click [■ Stop] first.
 - Lines already in the event log stay in the language they were written in. CLI output and CSV headers are the same in both languages.
 - To choose at startup: `ENCoSMotor.exe --lang en` (or `run_gui.bat --lang en`)
+
+### 3.11 CSV viewer
+
+![CSV viewer](docs/images/en/viewer.png)
+
+| No. | Item | Description |
+|---|---|---|
+| ① | Open… | Opens a CSV file. You can also drop a file onto the window |
+| ② | File name | Hover over it to see the full path |
+| ③ | File info | Number of rows, recorded time and sampling rate |
+| ④ | Plots / Show setpoint / Show all | 1–4 plots, setpoint overlaid as an orange dashed line, [Show all] returns to the whole file |
+| ⑤ | Column | The column shown in each plot. Measured columns come first; setpoint columns are overlaid on their measured column instead of getting a plot of their own |
+| ⑥ | Cursor value | Value at the mouse position (with the setpoint). A dotted line marks that time in every plot |
+| ⑦ | Visible range | Min / max / mean of the part currently shown |
+
+- **Where it is:** the **Data viewer** tab in the integrated build, or `ENCoSViewer.exe` in the separate build (the same screen in its own window, with its own 🌐 language selector).
+- **Opening a file:** [Open…], dropping a file onto the window, [Open in viewer] on the Data recording tab after a recording, or `ENCoSViewer.exe file.csv`.
+- **Moving around:** the mouse wheel zooms the time axis and dragging pans it; the vertical axis follows the visible data, as in the live plot.
+- **Files it reads:** files recorded by this program, and any CSV whose first line holds column names. Empty cells are left out, and a last line cut off by an interrupted recording is skipped (counted in ③).
+- Large files load in the background, so the window keeps responding while a file opens.
 
 ---
 
@@ -347,6 +376,7 @@ with Bus("COM5") as bus:
 - Low level: `encos.protocol` (payload encoding/decoding, no I/O), `bus.request(can_id, data, match, timeout)`
 - Developing without hardware: `from encos.simulator import SimTransport; Bus(transport=SimTransport())`
 - CSV recording: `rec = CsvRecorder(m, ["t", "pos_deg", "cur_A"], rate_hz=100, folder="data"); rec.start(); ...; rec.stop()` (`from encos.recorder import CsvRecorder`)
+- Reading a recorded CSV: `d = load_record_csv(path); d.x, d.column("pos_deg")` (numpy arrays, empty cells = NaN; `from encos.recorder import load_record_csv`)
 
 ---
 
@@ -396,14 +426,16 @@ encos/            Core library, no Qt dependency
   bus.py          RX thread, request/reply matching, auto-reconnect, event log
   motor.py        Control loop, state machine, query/settings API
   simulator.py    Virtual adapter + motor (fault injection supported)
-  recorder.py     CSV data recording (fixed sampling rate) / raw CAN log
+  recorder.py     CSV data recording (fixed sampling rate) and reading (load_record_csv) / raw CAN log
   i18n.py         Translation: tr("Korean source text") → selected language (i18n_en.py = English library messages)
 encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = English UI translations)
+  panels/viewer.py   CSV viewer panel (Data viewer tab and ENCoSViewer)
+  viewer_app.py      standalone CSV viewer (ENCoSViewer.exe, run_viewer.bat)
 tools/cli.py      Command-line tool
 tools/i18n_check.py        Finds missing translations
 tools/make_screenshots.py  README screenshots (docs/images/en, docs/images/ko)
 assets/encos.ico  App icon (drawing: encos_gui/icon.py, rebuild: python -m tools.make_icon)
-tools/build_exe.bat, tools/encos.spec   exe build
+tools/build_exe.bat, tools/encos.spec   exe build (integrated and separate; tools/entry_gui_separate.py = ENCoSMotor.exe of the separate build)
 tests/            pytest (manual example frames + simulator integration tests + English UI checks)
 ```
 
@@ -441,6 +473,7 @@ GUI, 명령줄 도구(CLI), 파이썬 라이브러리로 쓸 수 있습니다.
 - **제어:** 서보 위치 / 서보 속도 / 전류 / 토크 / 힘-위치 모드, 파형 발생기(사인·사각·삼각)
 - **안전:** 비상정지(Esc / Space, 속도 0 유지), 소프트 안전 제한, 통신이 끊기면 제어 해제 후 자동 복구
 - **기록:** 실시간 그래프 1\~4개, CSV 데이터 기록(1\~1000 Hz), raw CAN 로그
+- **CSV 뷰어:** 기록한 파일을 열어 확대·커서 값·최소/최대/평균으로 살펴봄. 프로그램에 들어 있는 판과 따로 쓰는 `ENCoSViewer.exe` 판이 있음
 - **조회 / 설정 / 진단:** 전체 파라미터, PVT 범위·PID·영점·ID, 응답률·RTT·최대 명령 간격·LOST 횟수
 - **기타:** 한국어 / English 화면, 하드웨어 없이 연습하는 가상 모터(SIM)
 
@@ -476,11 +509,17 @@ EC-A13715-P1-12.67 실물을 USB-CAN 모듈로 연결해 **서보 속도 모드*
 ## 1. 설치와 실행
 
 ### 방법 A: 릴리스에서 받기 (Python 불필요, 권장)
-1. [Releases](https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases) 에서 `ENCoSMotor-v<버전>-win64.zip` 을 받아 압축을 풉니다 (Windows 10/11 64비트).
-2. `ENCoSMotor\ENCoSMotor.exe` (GUI) 또는 `encos-cli.exe` (명령줄) 를 실행합니다.
+1. [Releases](https://github.com/KimTeddy/2612_ENCoS_QDD_MotorTestTool/releases) 에서 zip 두 개 중 하나를 받아 압축을 풉니다 (Windows 10/11 64비트).
+
+   | 파일 | 들어 있는 것 | 이럴 때 |
+   |---|---|---|
+   | `ENCoSMotor-v<버전>-win64-integrated.zip` | CSV 뷰어가 탭으로 들어 있는 `ENCoSMotor.exe`, `encos-cli.exe` | 모터 구동과 데이터 보기를 한 프로그램으로 할 때 (권장) |
+   | `ENCoSMotor-v<버전>-win64-separate.zip` | 뷰어 탭이 없는 `ENCoSMotor.exe`, 따로 실행하는 `ENCoSViewer.exe`, `encos-cli.exe` | 뷰어를 별도 프로그램으로 쓰고 싶을 때 (따로 띄운 창이나 다른 PC 에서 데이터 보기) |
+
+2. `ENCoSMotor\ENCoSMotor.exe` (GUI), `ENCoSViewer.exe` (CSV 뷰어, 분리판만) 또는 `encos-cli.exe` (명령줄) 를 실행합니다.
 3. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누릅니다. 코드 서명이 없는 exe 라서 나오는 경고입니다.
 
-직접 빌드하려면 `tools\build_exe.bat` 을 실행합니다. `dist\ENCoSMotor\` 폴더(약 160 MB)가 생기며, 이 폴더를 통째로 복사해 씁니다.
+직접 빌드하려면 `tools\build_exe.bat` 을 실행합니다. `dist\integrated\ENCoSMotor\` 와 `dist\separate\ENCoSMotor\` (각각 약 145 MB)가 생기며, `ENCoSMotor` 폴더를 통째로 복사해 씁니다.
 
 ### 방법 B: Python 으로 실행
 1. Python 3.10\~3.13 (또는 [uv](https://docs.astral.sh/uv/)) 을 설치합니다.
@@ -491,6 +530,7 @@ EC-A13715-P1-12.67 실물을 USB-CAN 모듈로 연결해 **서보 속도 모드*
 run_gui.bat            일반 실행
 run_gui.bat --sim      가상 모터로 바로 연결 (하드웨어 없이 연습)
 run_cli.bat ports      시리얼 포트 목록
+run_viewer.bat         CSV 뷰어 (CSV 파일을 끌어다 놓아도 됨)
 ```
 
 exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
@@ -512,7 +552,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 | ③ | 모터 상태 | 위치, 속도, 전류, 온도, 제어 모드, 오류 → [3.2](#32-모터-상태) |
 | ④ | 제어 | 모드와 목표값, 파형 발생기, 시작 / 정지 → [3.3](#33-제어) |
 | ⑤ | 안전 제한 | PC 가 보내는 명령의 상한 → [3.5](#35-안전-제한) |
-| ⑥ | 오른쪽 탭 | 실시간 그래프 · 데이터 기록 · 조회 / 설정 · 통신 진단 → [3.6](#36-실시간-그래프) \~ [3.9](#39-통신-진단) |
+| ⑥ | 오른쪽 탭 | 실시간 그래프 · 데이터 기록 · 조회 / 설정 · 통신 진단 · 데이터 보기(통합판) → [3.6](#36-실시간-그래프) \~ [3.9](#39-통신-진단), [3.11](#311-csv-뷰어) |
 | ⑦ | 화면 언어 | 한국어 / English → [3.10](#310-화면-언어) |
 | ⑧ | 이벤트 로그 | 연결, 제어 시작·정지, 오류, 설정 결과가 시간순으로 남습니다 (경고는 주황, 오류는 빨강) |
 | ⑨ | 상태 표시줄 | 송신 주기, RTT, 응답률, 최대 명령 간격, LOST 횟수를 항상 표시 |
@@ -629,6 +669,7 @@ exe 도 같은 옵션을 받습니다 (예: `ENCoSMotor.exe --sim`).
 | ⑤ | 저장 폴더 | 기본은 실행 폴더 안의 `data\`. [변경…], [기본 폴더], [열기] |
 | ⑥ | 파일명 / 열 순서 | 지금 설정으로 만들어질 파일명과 머리글 미리보기 |
 | ⑦ | ● 기록 시작 | 누르면 **■ 기록 정지** 로 바뀝니다. 그래프 탭의 ⑥ 버튼과 같습니다 |
+| ⑧ | 뷰어로 열기 | 마지막으로 기록한 파일을 CSV 뷰어로 엽니다: 데이터 보기 탭(통합판) 또는 `ENCoSViewer.exe`(분리판) → [3.11](#311-csv-뷰어) |
 
 **파일명**: `YYMMDD_HHMM_<샘플링주파수>Hz_<이름1>+<이름2>+....csv`
 - 예: `261217_1530_100Hz_t+pos_deg+spd_rpm+cur_A.csv`
@@ -692,6 +733,26 @@ PC 가 잠깐 멈춰 한 주기 이상 늦어지면 밀린 샘플은 몰아서 �
 - 모터를 제어하는 중(비상정지 HOLD 포함)에는 언어 선택 칸이 꺼집니다. [■ 정지] 후 바꾸세요.
 - 이미 이벤트 로그에 찍힌 줄은 그때의 언어로 남습니다. CLI 출력과 CSV 머리글은 언어와 관계없이 같습니다.
 - 시작할 때 지정: `ENCoSMotor.exe --lang en` (또는 `run_gui.bat --lang en`)
+
+### 3.11 CSV 뷰어
+
+![CSV 뷰어](docs/images/ko/viewer.png)
+
+| 번호 | 항목 | 설명 |
+|---|---|---|
+| ① | 열기… | CSV 파일을 엽니다. 창에 파일을 끌어다 놓아도 됩니다 |
+| ② | 파일 이름 | 마우스를 올리면 전체 경로가 보입니다 |
+| ③ | 파일 정보 | 행 수, 기록 시간, 샘플링 주파수 |
+| ④ | 그래프 수 / 목표값 표시 / 전체 보기 | 그래프 1\~4개, 목표값은 주황 점선으로 겹쳐 그림, [전체 보기] 는 파일 전체로 되돌림 |
+| ⑤ | 열 선택 | 그래프마다 보여 줄 열. 측정값 열이 먼저 오고, 목표값 열은 따로 그래프를 만들지 않고 그 측정값 그래프에 겹칩니다 |
+| ⑥ | 커서 값 | 마우스 위치의 값 (목표값 포함). 모든 그래프에 그 시각을 점선으로 표시 |
+| ⑦ | 보이는 구간 | 지금 보이는 부분의 최소 / 최대 / 평균 |
+
+- **어디에 있나:** 통합판은 **데이터 보기** 탭, 분리판은 `ENCoSViewer.exe` 입니다 (같은 화면을 따로 띄운 창, 🌐 언어 선택 포함).
+- **파일 여는 방법:** [열기…], 창에 끌어다 놓기, 기록을 마친 뒤 데이터 기록 탭의 [뷰어로 열기], 또는 `ENCoSViewer.exe 파일.csv`.
+- **움직이기:** 마우스 휠 = 시간축 확대/축소, 끌기 = 시간축 이동. 세로축은 보이는 구간에 자동으로 맞춰집니다 (실시간 그래프와 같음).
+- **읽는 파일:** 이 프로그램이 기록한 파일, 그리고 첫 줄이 열 이름인 CSV. 빈 칸은 빼고 그리며, 기록이 중간에 끊겨 잘린 마지막 줄은 건너뜁니다 (③ 에 개수 표시).
+- 큰 파일은 백그라운드에서 읽으므로 파일을 여는 동안에도 창이 멈추지 않습니다.
 
 ---
 
@@ -774,6 +835,7 @@ with Bus("COM5") as bus:
 - 저수준: `encos.protocol` (페이로드 인코딩/디코딩, I/O 없음), `bus.request(can_id, data, match, timeout)`
 - 하드웨어 없이 개발: `from encos.simulator import SimTransport; Bus(transport=SimTransport())`
 - CSV 기록: `rec = CsvRecorder(m, ["t", "pos_deg", "cur_A"], rate_hz=100, folder="data"); rec.start(); ...; rec.stop()` (`from encos.recorder import CsvRecorder`)
+- 기록한 CSV 읽기: `d = load_record_csv(path); d.x, d.column("pos_deg")` (numpy 배열, 빈 칸 = NaN, `from encos.recorder import load_record_csv`)
 
 ---
 
@@ -823,14 +885,16 @@ encos/            Qt 비의존 코어 라이브러리
   bus.py          RX 스레드, 요청/응답 매칭, 자동 재연결, 이벤트 로그
   motor.py        제어 루프, 상태 머신, 조회/설정 API
   simulator.py    가상 모듈+모터 (장애 주입 가능)
-  recorder.py     CSV 데이터 기록(고정 샘플링 주파수) / raw CAN 로그
+  recorder.py     CSV 데이터 기록(고정 샘플링 주파수)과 읽기(load_record_csv) / raw CAN 로그
   i18n.py         다국어: tr("한국어 원문") → 선택한 언어 (i18n_en.py = 라이브러리 메시지 영어)
 encos_gui/        PySide6 + pyqtgraph GUI (i18n_en/ = 화면 영어 번역)
+  panels/viewer.py   CSV 뷰어 화면 (데이터 보기 탭과 ENCoSViewer)
+  viewer_app.py      CSV 뷰어 단독 실행 (ENCoSViewer.exe, run_viewer.bat)
 tools/cli.py      명령줄 도구
 tools/i18n_check.py        번역 누락 검사
 tools/make_screenshots.py  README 화면 캡처 (docs/images/en, docs/images/ko)
 assets/encos.ico  앱 아이콘 (그림: encos_gui/icon.py, 다시 만들기: python -m tools.make_icon)
-tools/build_exe.bat, tools/encos.spec   exe 빌드
+tools/build_exe.bat, tools/encos.spec   exe 빌드 (통합판·분리판, tools/entry_gui_separate.py = 분리판의 ENCoSMotor.exe)
 tests/            pytest (매뉴얼 예제 프레임 검증 + 시뮬레이터 통합 테스트 + 영어 화면 검사)
 ```
 
