@@ -16,6 +16,14 @@ htmlcov/
 *.log
 *.tmp
 *.bak
+*.swp
+*.swo
+*~
+~$*
+.~lock.*
+*.orig
+*.rej
+.eggs/
 .vscode/
 .idea/
 .claude/settings.local.json
